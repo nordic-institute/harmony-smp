@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+  xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+  http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd"
+  logicalFilePath="harmony-smp/db.changelog.xml">
+
+  <changeSet author="harmony" id="3.0.0-init" dbms="mysql,mariadb">
+    <preConditions onFail="MARK_RAN" onError="HALT">
+      <not><tableExists tableName="SMP_USER"/></not>
+    </preConditions>
+    <sqlFile relativeToChangelogFile="true" path="migrations/3.0.0-snapshot.sql"/>
+    <sqlFile relativeToChangelogFile="true" path="migrations/3.0.0-harmony-tables.sql"/>
+    <sqlFile relativeToChangelogFile="true" path="migrations/3.0.0-credential-policy.sql"/>
+  </changeSet>
+
+  <changeSet author="harmony" id="2.0.0-init">
+    <preConditions onFail="MARK_RAN" onError="HALT">
+      <not><tableExists tableName="SMP_USER"/></not>
+    </preConditions>
+    <sqlFile dbms="mysql" relativeToChangelogFile="true" path="migrations/2.0.0-snapshot.sql"/>
+  </changeSet>
+
+  <!-- PRE-HARMONY (4.2) -> 2.0.0 MIGRATION -->
+
+  <changeSet author="harmony" id="2.0.0-migration">
+    <preConditions onFail="MARK_RAN" onError="HALT">
+      <changeSetExecuted id="0002:001" author="root" changeLogFile="/opt/harmony-smp/db/migrations/0002-Upgrade_4.2.sql"/>
+    </preConditions>
+    <sqlFile dbms="mysql" relativeToChangelogFile="true" path="migrations/legacy-to-2.0.0-step-01.sql" />
+    <sqlFile dbms="mysql" relativeToChangelogFile="true" path="migrations/legacy-to-2.0.0-step-02.sql" />
+    <rollback>
+      <sqlFile dbms="mysql" relativeToChangelogFile="true" path="migrations/legacy-to-2.0.0-rollback.sql" />
+    </rollback>
+  </changeSet>
+
+  <changeSet author="harmony" id="2.0.0-migrate-properties">
+    <preConditions onFail="MARK_RAN" onError="HALT">
+      <changeSetExecuted id="0002:001" author="root" changeLogFile="/opt/harmony-smp/db/migrations/0002-Upgrade_4.2.sql"/>
+      <sqlCheck  expectedResult="1">SELECT COUNT(*) FROM SMP_CONFIGURATION WHERE PROPERTY_NAME='configuration.dir'</sqlCheck>
+    </preConditions>
+    <sql dbms="mysql"><![CDATA[
+      INSERT IGNORE INTO SMP_CONFIGURATION (PROPERTY_NAME, CREATED_ON, LAST_UPDATED_ON, PROPERTY_VALUE) VALUES
+      ('smp.keystore.type', NOW(), NOW(), 'JKS'),
+      ('smp.truststore.type', NOW(), NOW(), 'JKS');
+      UPDATE SMP_CONFIGURATION SET PROPERTY_NAME='smp.automation.authentication.external.tls.clientCert.enabled'
+        WHERE PROPERTY_NAME='authentication.blueCoat.enabled';
+      DELETE FROM SMP_CONFIGURATION WHERE PROPERTY_NAME='configuration.dir';
+    ]]>
+    </sql>
+  </changeSet>
+
+  <changeSet author="harmony" id="2.0.0-migration-cleanup">
+    <preConditions onFail="MARK_RAN" onError="HALT">
+      <changeSetExecuted id="0002:001" author="root" changeLogFile="/opt/harmony-smp/db/migrations/0002-Upgrade_4.2.sql"/>
+    </preConditions>
+    <sqlFile dbms="mysql" relativeToChangelogFile="true" path="migrations/legacy-to-2.0.0-step-03.sql" />
+  </changeSet>
+
+  <!-- HARMONY 2.x UPGRADES -->
+
+  <changeSet author="harmony" id="2.2.0-upgrade" dbms="mysql,mariadb">
+    <preConditions onFail="MARK_RAN" onError="HALT">
+      <not><tableExists tableName="SMP_PERIODICAL_ALERT"/></not>
+    </preConditions>
+    <sqlFile relativeToChangelogFile="true" path="migrations/2.0.0-to-2.2.0-upgrade.sql"/>
+    <rollback>
+      <sqlFile relativeToChangelogFile="true" path="migrations/2.0.0-to-2.2.0-rollback.sql" />
+    </rollback>
+  </changeSet>
+
+  <!-- HARMONY 3.0.0 UPGRADE -->
+
+  <changeSet author="harmony" id="3.0.0-upgrade" dbms="mysql,mariadb">
+    <preConditions onFail="MARK_RAN" onError="HALT">
+      <not><tableExists tableName="SMP_PERIODICAL_ALERT"/></not>
+    </preConditions>
+    <sqlFile relativeToChangelogFile="true" path="migrations/2.2.0-to-3.0.0-upgrade-pre.sql"/>
+    <sqlFile relativeToChangelogFile="true" path="migrations/2.2.0-to-3.0.0-upgrade.sql"/>
+    <sqlFile relativeToChangelogFile="true" path="migrations/2.2.0-to-3.0.0-upgrade-post.sql"/>
+    <sqlFile relativeToChangelogFile="true" path="migrations/3.0.0-harmony-tables.sql"/>
+    <sqlFile relativeToChangelogFile="true" path="migrations/3.0.0-credential-policy.sql"/>
+    <rollback>
+      <sqlFile relativeToChangelogFile="true" path="migrations/2.2.0-to-3.0.0-rollback-pre.sql"/>
+      <sqlFile relativeToChangelogFile="true" path="migrations/2.2.0-to-3.0.0-rollback.sql"/>
+      <sqlFile relativeToChangelogFile="true" path="migrations/2.2.0-to-3.0.0-rollback-post.sql"/>
+    </rollback>
+  </changeSet>
+
+  <!-- CONVERGENCE (upgrade path only) -->
+
+  <changeSet author="harmony" id="3.0.0-converge" dbms="mysql,mariadb">
+    <preConditions onFail="MARK_RAN" onError="HALT">
+      <tableExists tableName="SMP_PERIODICAL_ALERT"/>
+      <sqlCheck expectedResult="0">
+        SELECT COUNT(*) FROM DATABASECHANGELOG
+        WHERE ID = '3.0.0-init' AND AUTHOR = 'harmony'
+          AND FILENAME = 'harmony-smp/db.changelog.xml' AND EXECTYPE = 'EXECUTED'
+      </sqlCheck>
+    </preConditions>
+    <sqlFile relativeToChangelogFile="true" path="migrations/3.0.0-converge.sql"/>
+  </changeSet>
+
+</databaseChangeLog>
