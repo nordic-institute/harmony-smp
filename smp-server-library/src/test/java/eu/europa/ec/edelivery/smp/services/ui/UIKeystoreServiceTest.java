@@ -291,7 +291,7 @@ public class UIKeystoreServiceTest extends AbstractServiceIntegrationTest {
 
         expiredCertificateAliases.forEach((certificateAlias, expirationDate) -> {
             OffsetDateTime expected = testInstance.getCert(certificateAlias).getNotAfter().toInstant().atOffset(ZoneOffset.UTC);
-            assertTrue(expected.isAfter(OffsetDateTime.now(ZoneOffset.UTC)));
+            assertTrue(expected.isBefore(OffsetDateTime.now(ZoneOffset.UTC)));
             assertEquals(expected, expirationDate);
         });
     }
