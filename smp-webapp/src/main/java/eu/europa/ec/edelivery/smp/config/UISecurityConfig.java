@@ -309,7 +309,11 @@ public class UISecurityConfig {
 
     @Bean
     public CsrfTokenRepository tokenRepository() {
-        return CookieCsrfTokenRepository.withHttpOnlyFalse();
+        CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        // the CSRF cookie carries the same Secure attribute as the session cookie, so one
+        // setting governs every cookie the console issues, read at every token save
+        repository.setCookieCustomizer(cookie -> cookie.secure(configurationService.getSessionCookieSecure()));
+        return repository;
     }
 
     @Bean
