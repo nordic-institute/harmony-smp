@@ -34,6 +34,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 
@@ -50,12 +51,34 @@ class SMPCasConfigurerTest {
         String tokenValidator = "laxValidate";
 
         doReturn(true).when(mockConfigService).isSSOEnabledForUserAuthentication();
-        doReturn(new URL(casUrl)).when(mockConfigService).getCasURL();
+        doReturn(new URL(casUrl)).when(mockConfigService).getCasURLRequiredForSso();
         doReturn(tokenValidator).when(mockConfigService).getCasURLTokenValidation();
 
         SMPCas20ServiceTicketValidator result = testInstance.ecasServiceTicketValidator();
         assertNotNull(result);
         assertEquals(tokenValidator, result.getUrlSuffix());
+    }
+
+    @Test
+    void disabledSsoCreatesNeitherPropertiesNorFilter() {
+        assertNull(testInstance.serviceProperties());
+        assertNull(testInstance.casAuthenticationFilter(null, null));
+    }
+
+    @Test
+    void servicePropertiesUseTheExactCallbackAndPassContainerValidation() throws Exception {
+        doReturn(true).when(mockConfigService).isSSOEnabledForUserAuthentication();
+        doReturn(new URL("http://callback.local/smp")).when(mockConfigService).getCasCallbackURLRequiredForSso();
+        ServiceProperties properties = testInstance.serviceProperties();
+        assertEquals("http://callback.local/smp", properties.getService());
+        properties.afterPropertiesSet();
+    }
+
+    @Test
+    void absentValidationParametersKeepOnlyUserDetails() {
+        doReturn(null).when(mockConfigService).getCasTokenValidationParams();
+        doReturn(null).when(mockConfigService).getCasURLTokenValidationGroups();
+        assertEquals(Map.of("userDetails", "true"), testInstance.getCustomParameters());
     }
 
     @Test

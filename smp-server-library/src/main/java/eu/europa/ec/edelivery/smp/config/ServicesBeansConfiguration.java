@@ -28,6 +28,7 @@ import org.springframework.mail.javamail.JavaMailSenderImpl;
         "eu.europa.ec.edelivery.smp.data.dao",
         "eu.europa.ec.edelivery.smp.conversion",
         "eu.europa.ec.edelivery.smp.security",
+        "eu.europa.ec.edelivery.smp.cluster",
         "eu.europa.ec.edelivery.smp.services",
         "eu.europa.ec.edelivery.smp.sml",
         "eu.europa.ec.edelivery.smp.conversion"})

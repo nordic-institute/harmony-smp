@@ -41,6 +41,9 @@
 
   <ng-template #tableTitle>
     <span *ngIf="isServerRestartNeeded()" [class]="'alert-message'">{{ "property.label.server.restart.needed" | translate }}</span>
+    <span *ngIf="clusterRefreshDate()" class="property-cluster-refresh">
+      {{ "property.label.cluster.refresh" | translate: { date: (clusterRefreshDate() | date:'yyyy-MM-dd HH:mm:ss') } }}
+    </span>
   </ng-template>
 
   <ng-template #propertyValueTemplate
@@ -48,7 +51,10 @@
                >
     <span [class]='aliasCssClass( row)'
       [matTooltip]='row.desc'>{{ row.value }}</span>
-    <span *ngIf="row.updateDate" style="display: block;font-size: 0.8em;color: darkorange">{{ "property.label.new.value" | translate: { value: row.newValue } }}
+    <span *ngIf="row.locked" class="smp-property-lock-message">
+      <mat-icon>lock</mat-icon>{{ lockMessageKeyOf(row) | translate: { variable: row.lockedByVariable } }}
+    </span>
+    <span *ngIf="row.updateDate && !row.locked" style="display: block;font-size: 0.8em;color: darkorange">{{ "property.label.new.value" | translate: { value: row.newValue } }}
         <span *ngIf="!row.restartNeeded">
       {{ "property.label.server.restart.time" | translate: { date: (row.updateDate | date:'yyyy-MM-dd HH:mm:ss') } }}</span>
     </span>

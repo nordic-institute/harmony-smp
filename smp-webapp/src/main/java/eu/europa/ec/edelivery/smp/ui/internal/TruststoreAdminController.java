@@ -21,6 +21,7 @@ package eu.europa.ec.edelivery.smp.ui.internal;
 import eu.europa.ec.edelivery.security.utils.X509CertificateUtils;
 import eu.europa.ec.edelivery.smp.data.ui.CertificateRO;
 import eu.europa.ec.edelivery.smp.data.ui.enums.EntityROStatus;
+import eu.europa.ec.edelivery.smp.exceptions.HarmonyImmutableDeliveryException;
 import eu.europa.ec.edelivery.smp.exceptions.SMPRuntimeException;
 import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
@@ -97,6 +98,11 @@ public class TruststoreAdminController {
             certificateRO.setAlias(alias);
             certificateRO.setStatus(EntityROStatus.NEW.getStatusNumber());
             return certificateRO;
+        } catch (HarmonyImmutableDeliveryException refusal) {
+            // a refusal is not a failure to store the certificate: it states what the deployment
+            // allows, and the operator reads it as it is
+            LOG.warn("Truststore change refused: {}", refusal.getMessage());
+            return creatEmptyResponse(null, EntityROStatus.ERROR, refusal.getMessage());
         } catch (NoSuchAlgorithmException | KeyStoreException | IOException | CertificateException e) {
             String message = "Error occurred while storing the certificate!";
             LOG.error(message, e);
@@ -123,6 +129,11 @@ public class TruststoreAdminController {
                 response.setAlias(alias);
                 response.setStatus(EntityROStatus.REMOVED.getStatusNumber());
             }
+        } catch (HarmonyImmutableDeliveryException refusal) {
+            // a refusal is not a failure to read the truststore: it states what the deployment
+            // allows, and the operator reads it as it is
+            LOG.warn("Truststore change refused: {}", refusal.getMessage());
+            response = creatEmptyResponse(alias, EntityROStatus.ERROR, refusal.getMessage());
         } catch (KeyStoreException | CertificateException | NoSuchAlgorithmException | IOException e) {
             String msg = e.getClass().getName() + " occurred while reading the truststore: " + e.getMessage();
             LOG.error(msg, e);

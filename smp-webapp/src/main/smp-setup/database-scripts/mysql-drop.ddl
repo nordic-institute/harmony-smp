@@ -1,4 +1,4 @@
--- This is [DROP] database script for DomiSML version: [2.3.0-SNAPSHOT].
+-- This is [DROP] database script for DomiSML version: [3.0.0-SNAPSHOT].
 -- This file was generated using hibernate version [6.6.38.Final] with dialect [org.hibernate.dialect.MySQLDialect].
 -- For more information, refer to the Hibernate dialect documentation.
 

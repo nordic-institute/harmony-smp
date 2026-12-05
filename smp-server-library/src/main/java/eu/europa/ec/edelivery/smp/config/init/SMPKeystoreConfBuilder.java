@@ -18,16 +18,18 @@
  */
 package eu.europa.ec.edelivery.smp.config.init;
 
-import eu.europa.ec.edelivery.security.utils.KeystoreBuilder;
 import eu.europa.ec.edelivery.security.utils.SecurityUtils;
 import eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum;
 import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
-import org.apache.commons.lang3.StringUtils;
+import eu.europa.ec.edelivery.smp.security.material.HarmonyCertificateGenerator;
+import eu.europa.ec.edelivery.smp.security.material.HarmonyStoreFile;
 
 import java.io.File;
-import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.security.KeyPair;
 import java.security.KeyStore;
+import java.security.cert.X509Certificate;
 
 /**
  * DomiSMP uses various keystores/truststores to store the keys and certifictes. This configuration builder helps to build
@@ -39,15 +41,14 @@ public class SMPKeystoreConfBuilder {
     private static final SMPLogger LOG = SMPLoggerFactory.getLogger(SMPKeystoreConfBuilder.class);
 
     SMPPropertyEnum propertySecurityToken;
-    SMPPropertyEnum propertyTruststoreDecToken;
     SMPPropertyEnum propertyType;
     SMPPropertyEnum propertyFileName;
     File outputFolder;
     SecurityUtils.Secret secret;
     SMPConfigurationInitializer initPropertyService;
-    String[] subjectChain;
-    String[] aliasList;
-    boolean testMode;
+    String signingDistinguishedName;
+    String signingAlias;
+    String encryptedToken;
 
     private SMPKeystoreConfBuilder() {
     }
@@ -58,11 +59,6 @@ public class SMPKeystoreConfBuilder {
 
     public SMPKeystoreConfBuilder propertySecurityToken(SMPPropertyEnum propertySecurityToken) {
         this.propertySecurityToken = propertySecurityToken;
-        return this;
-    }
-
-    public SMPKeystoreConfBuilder propertyTruststoreDecToken(SMPPropertyEnum propertyTruststoreDecToken) {
-        this.propertyTruststoreDecToken = propertyTruststoreDecToken;
         return this;
     }
 
@@ -86,61 +82,64 @@ public class SMPKeystoreConfBuilder {
         return this;
     }
 
-    public SMPKeystoreConfBuilder subjectChain(String... subjectChain) {
-        this.subjectChain = subjectChain;
-        return this;
-    }
-
-    public SMPKeystoreConfBuilder aliasList(String... aliasList) {
-        this.aliasList = aliasList;
-        return this;
-    }
-
     public SMPKeystoreConfBuilder initPropertyService(SMPConfigurationInitializer initPropertyService) {
         this.initPropertyService = initPropertyService;
         return this;
     }
 
-    public SMPKeystoreConfBuilder testMode(boolean testMode) {
-        this.testMode = testMode;
+    /**
+     * The signing key and its self-signed certificate the new keystore holds. A store built
+     * without this call is born empty, which is what a truststore is.
+     */
+    public SMPKeystoreConfBuilder signingIdentity(String distinguishedName, String alias) {
+        this.signingDistinguishedName = distinguishedName;
+        this.signingAlias = alias;
+        return this;
+    }
+
+    /**
+     * The store password, already encrypted under the secret above. The caller owns the choice
+     * between an operator preset and a generated password, and owns delivering a generated one, so
+     * this builder only writes the store and its rows.
+     */
+    public SMPKeystoreConfBuilder encryptedToken(String encryptedToken) {
+        this.encryptedToken = encryptedToken;
         return this;
     }
 
     public KeyStore build() {
         String initFilename = initPropertyService.getApplicationInitPropertyValue(propertyFileName);
-        LOG.info("Start initialization of the keystore [{}].", initFilename);
-        String encTrustEncToken;
-        String initSecurityToken = initPropertyService.getApplicationInitPropertyValue(propertySecurityToken);
-        if (StringUtils.isNotBlank(initSecurityToken)) {
-            encTrustEncToken = SecurityUtils.encryptWrappedToken(secret, initSecurityToken);
-        } else {
-            LOG.info("generate new truststore token");
-            String trustToken = SecurityUtils.generateAuthenticationToken(testMode);
-            initPropertyService.storeProperty(propertyTruststoreDecToken, trustToken);
-            encTrustEncToken = SecurityUtils.encryptStringToBase64(secret, trustToken);
-        }
-
-        LOG.info("Store truststore security token to database");
-        // store token to database
-        String trustToken = SecurityUtils.decryptBase64ToString(secret, encTrustEncToken);
-
         String keystoreType = initPropertyService.getApplicationInitPropertyValue(propertyType);
+        LOG.info("Start initialization of the keystore [{}].", initFilename);
+        String storePassword = SecurityUtils.decryptBase64ToString(secret, encryptedToken);
+        Path storePath = outputFolder.toPath().resolve(initFilename);
 
-        LOG.info("Generate new truststore to file [{}] in folder [{}]!", initFilename, outputFolder.getAbsolutePath());
-        KeystoreBuilder.KeystoreData result = KeystoreBuilder.create()
-                .keystoreType(keystoreType)
-                .filename(initFilename)
-                .folder(outputFolder)
-                .secretToken(trustToken)
-                .subjectChain(subjectChain)
-                .aliasList(aliasList)
-                .testMode(testMode).build();
+        KeyStore store = HarmonyStoreFile.emptyStore(keystoreType, initFilename);
+        if (signingAlias != null) {
+            KeyPair keyPair = HarmonyCertificateGenerator.generateKeyPair();
+            X509Certificate certificate = HarmonyCertificateGenerator.selfSignedCertificate(
+                    HarmonyCertificateGenerator.CertificateProfile.SIGNING, keyPair, signingDistinguishedName, null);
+            // the key entry takes the store password: the row means the keystore and keys password
+            HarmonyStoreFile.putKeyEntry(store, signingAlias, keyPair, certificate, storePassword);
+        }
+        LOG.info("Generate new store to file [{}] in folder [{}]!", initFilename, outputFolder.getAbsolutePath());
+        HarmonyStoreFile.save(storePath, initFilename, store, storePassword);
 
-        // store file to database
-        initPropertyService.storeProperty(propertyType, result.getKeystoreType());
-        initPropertyService.storeProperty(propertySecurityToken, encTrustEncToken);
-        initPropertyService.storeProperty(propertyFileName, result.getFilename());
-        return result.getResultKeystore();
+        initPropertyService.storeProperty(propertyType, keystoreType);
+        initPropertyService.storeProperty(propertySecurityToken, encryptedToken);
+        initPropertyService.storeProperty(propertyFileName, storedStoreLocation(outputFolder, storePath));
+        return store;
+    }
+
+    /**
+     * The value a store's row records. Under the security folder it is the store's path relative
+     * to that folder, which every node of a cluster composes onto its own folder. Elsewhere it is
+     * the absolute path, because no relative form exists for a store the operator placed outside.
+     */
+    static String storedStoreLocation(File securityFolder, Path storeFile) {
+        Path folder = securityFolder.toPath().toAbsolutePath().normalize();
+        Path store = storeFile.toAbsolutePath().normalize();
+        return store.startsWith(folder) ? folder.relativize(store).toString() : store.toString();
     }
 
     public interface PropertySerializer {

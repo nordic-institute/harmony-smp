@@ -31,7 +31,14 @@ import java.util.*;
 import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.*;
 
 /**
- * Class update mail sender configuration on property update event
+ * Class update mail sender configuration on property update event.
+ *
+ * <p>The Jakarta Mail options bag is rebuilt on every dispatch: first the managed options, the two
+ * timeouts and the two STARTTLS switches from their individual properties, then the additional
+ * options of {@code mail.smtp.properties} on top, so a key named there prevails over the individual
+ * property that names it and the overlap is announced. The managed keys take the prefix of the
+ * transport the sender uses, because Jakarta Mail reads {@code mail.smtps.*} on the implicit TLS
+ * transport and {@code mail.smtp.*} on the plain one, and STARTTLS exists only on the latter.
  *
  * @author Joze Rihtarsic
  * @since 4.2
@@ -39,6 +46,9 @@ import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.*;
 @Component
 public class SMPMailPropertyUpdateListener implements PropertyUpdateListener {
     private static final SMPLogger LOG = SMPLoggerFactory.getLogger(SMPMailPropertyUpdateListener.class);
+
+    private static final String TRANSPORT_PROTOCOL_OPTION = "mail.transport.protocol";
+    private static final String DEFAULT_TRANSPORT = "smtp";
 
     JavaMailSenderImpl mailSender;
 
@@ -57,36 +67,69 @@ public class SMPMailPropertyUpdateListener implements PropertyUpdateListener {
         String protocol = (String) properties.get(MAIL_SERVER_PROTOCOL);
         String username = (String) properties.get(MAIL_SERVER_USERNAME);
         String password = (String) properties.get(MAIL_SERVER_PASSWORD);
-        Map<String, String> mailPropObj = (Map<String, String>) properties.get(MAIL_SERVER_PROPERTIES);
+        Boolean starttlsEnabled = (Boolean) properties.get(MAIL_SERVER_STARTTLS_ENABLED);
+        Boolean starttlsRequired = (Boolean) properties.get(MAIL_SERVER_STARTTLS_REQUIRED);
+        Integer connectTimeout = (Integer) properties.get(MAIL_SERVER_CONNECT_TIMEOUT);
+        Integer readTimeout = (Integer) properties.get(MAIL_SERVER_READ_TIMEOUT);
+        Map<String, String> additionalOptions = (Map<String, String>) properties.get(MAIL_SERVER_PROPERTIES);
 
         if (StringUtils.isNotBlank(host)) {
-            LOG.debug("Update mail sender  property host: [{}]", host);
+            LOG.debug("Update mail sender property host");
             mailSender.setHost(host);
         }
         if (port != null) {
-            LOG.debug("Update mail sender  property port: [{}]", port);
+            LOG.debug("Update mail sender property port");
             mailSender.setPort(port);
         }
         if (StringUtils.isNotBlank(protocol)) {
-            LOG.debug("Update mail sender  property protocol: [{}]", protocol);
+            LOG.debug("Update mail sender property protocol");
             mailSender.setProtocol(protocol);
         }
 
-        if (StringUtils.isNotBlank(username)) {
-            LOG.debug("Update mail sender property username: [{}]", username);
-            mailSender.setUsername(username);
-        }
+        mailSender.setUsername(username);
+        mailSender.setPassword(password);
 
-        if (StringUtils.isNotBlank(password)) {
-            LOG.debug("Update mail sender property credentials: ****]");
-            mailSender.setPassword(password);
+        Properties mailProperties = managedOptions(transportInUse(additionalOptions),
+                connectTimeout, readTimeout, starttlsEnabled, starttlsRequired);
+        if (additionalOptions != null) {
+            List<String> overridden = additionalOptions.keySet().stream()
+                    .filter(mailProperties::containsKey).sorted().toList();
+            if (!overridden.isEmpty()) {
+                LOG.info("Additional mail options override the managed keys [{}]", String.join(", ", overridden));
+            }
+            mailProperties.putAll(additionalOptions);
         }
+        LOG.debug("Update mail sender mail properties [{}]", String.join(", ", new TreeSet<>(mailProperties.stringPropertyNames())));
+        mailSender.setJavaMailProperties(mailProperties);
+    }
 
-        if (mailPropObj != null) {
-            Properties mailProp = new Properties();
-            mailProp.putAll(mailPropObj);
-            LOG.debug("Update mail sender mail properties: [{}]", mailProp);
-            mailSender.setJavaMailProperties(mailProp);
+    private String transportInUse(Map<String, String> additionalOptions) {
+        if (mailSender.getProtocol() != null) {
+            return mailSender.getProtocol();
+        }
+        if (additionalOptions != null && additionalOptions.get(TRANSPORT_PROTOCOL_OPTION) != null) {
+            return additionalOptions.get(TRANSPORT_PROTOCOL_OPTION);
+        }
+        return DEFAULT_TRANSPORT;
+    }
+
+    private static Properties managedOptions(String transport, Integer connectTimeout, Integer readTimeout,
+                                             Boolean starttlsEnabled, Boolean starttlsRequired) {
+        Properties options = new Properties();
+        options.setProperty("mail.smtp.ssl.checkserveridentity", "true");
+        options.setProperty("mail.smtps.ssl.checkserveridentity", "true");
+        putWhenPresent(options, "mail." + transport + ".connectiontimeout", connectTimeout);
+        putWhenPresent(options, "mail." + transport + ".timeout", readTimeout);
+        if (DEFAULT_TRANSPORT.equals(transport)) {
+            putWhenPresent(options, "mail.smtp.starttls.enable", starttlsEnabled);
+            putWhenPresent(options, "mail.smtp.starttls.required", starttlsRequired);
+        }
+        return options;
+    }
+
+    private static void putWhenPresent(Properties options, String key, Object value) {
+        if (value != null) {
+            options.setProperty(key, String.valueOf(value));
         }
     }
 
@@ -97,6 +140,10 @@ public class SMPMailPropertyUpdateListener implements PropertyUpdateListener {
                 MAIL_SERVER_PROTOCOL,
                 MAIL_SERVER_USERNAME,
                 MAIL_SERVER_PASSWORD,
-                MAIL_SERVER_PROPERTIES);
+                MAIL_SERVER_PROPERTIES,
+                MAIL_SERVER_STARTTLS_ENABLED,
+                MAIL_SERVER_STARTTLS_REQUIRED,
+                MAIL_SERVER_CONNECT_TIMEOUT,
+                MAIL_SERVER_READ_TIMEOUT);
     }
 }

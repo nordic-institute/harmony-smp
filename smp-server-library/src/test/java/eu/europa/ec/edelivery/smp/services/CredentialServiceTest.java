@@ -23,6 +23,13 @@ import eu.europa.ec.edelivery.security.PreAuthenticatedCertificatePrincipal;
 import eu.europa.ec.edelivery.security.utils.X509CertificateUtils;
 import eu.europa.ec.edelivery.smp.data.dao.AbstractJunit5BaseDao;
 import eu.europa.ec.edelivery.smp.data.dao.ConfigurationDao;
+import eu.europa.ec.edelivery.smp.data.dao.CredentialDao;
+import eu.europa.ec.edelivery.smp.data.dao.UserDao;
+import eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum;
+import eu.europa.ec.edelivery.smp.data.model.user.DBUser;
+import eu.europa.ec.edelivery.smp.exceptions.SMPRuntimeException;
+import eu.europa.ec.edelivery.smp.testutil.TestDBUtils;
+import eu.europa.ec.edelivery.smp.utils.BCryptPasswordHash;
 import eu.europa.ec.edelivery.smp.data.model.user.DBCredential;
 import eu.europa.ec.edelivery.smp.testutil.TestConstants;
 import eu.europa.ec.edelivery.smp.testutil.X509CertificateTestUtils;
@@ -57,6 +64,39 @@ class CredentialServiceTest extends AbstractJunit5BaseDao {
     ConfigurationService configurationService;
     @Autowired
     ConfigurationDao configurationDao;
+
+    @Autowired
+    CredentialDao credentialDao;
+    @Autowired
+    UserDao userDao;
+
+    @Test
+    void passwordResetEnforcesBothLimitsAndClearsTheChangeMarkerWithoutExpiry() {
+        DBUser user = TestDBUtils.createDBUserByUsername("policy-reset");
+        userDao.persistFlushDetach(user);
+        DBCredential credential = TestDBUtils.createDBCredentialForUser(user, null, null);
+        credential.setValue(BCryptPasswordHash.hashPassword("previous-password"));
+        credential.setChangeRequired(true);
+        credential.setResetToken("reset-token");
+        credential.setResetExpireOn(OffsetDateTime.now().plusHours(1));
+        credentialDao.persistFlushDetach(credential);
+        String previousDays = configurationDao.getCachedProperty(SMPPropertyEnum.PASSWORD_POLICY_VALID_DAYS);
+        try {
+            setDatabaseProperty(SMPPropertyEnum.PASSWORD_POLICY_VALID_DAYS, "0");
+            for (String password : List.of("a".repeat(14), "a".repeat(65), "é".repeat(9) + "a".repeat(55))) {
+                SMPRuntimeException refusal = assertThrows(SMPRuntimeException.class,
+                        () -> testInstance.resetUsernamePassword(user.getUsername(), "reset-token", password));
+                assertEquals("error.unauthorized.user.change.invalid.new.credential", refusal.getMessageCode());
+            }
+            testInstance.resetUsernamePassword(user.getUsername(), "reset-token", "abcdefghijklmno");
+            DBCredential updated = credentialDao.findUsernamePasswordCredentialForUserIdAndUI(user.getId()).orElseThrow();
+            assertFalse(updated.isChangeRequired());
+            assertNull(updated.getExpireOn());
+            assertNull(updated.getResetToken());
+        } finally {
+            setDatabaseProperty(SMPPropertyEnum.PASSWORD_POLICY_VALID_DAYS, previousDays);
+        }
+    }
 
     ConfigurationService spyConfigurationService;
 

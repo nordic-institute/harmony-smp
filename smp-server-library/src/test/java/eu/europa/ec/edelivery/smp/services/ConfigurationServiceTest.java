@@ -18,9 +18,11 @@
  */
 package eu.europa.ec.edelivery.smp.services;
 
+import eu.europa.ec.edelivery.smp.auth.enums.SMPUserAuthenticationTypes;
 import eu.europa.ec.edelivery.smp.data.dao.ConfigurationDao;
 import eu.europa.ec.edelivery.smp.data.dao.DomainConfigurationDao;
 import eu.europa.ec.edelivery.smp.data.ui.auth.SMPAuthority;
+import eu.europa.ec.edelivery.smp.exceptions.SMPRuntimeException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -31,9 +33,9 @@ import java.net.URL;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 
-import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.SSO_CAS_SMP_USER_DATA_URL_PATH;
-import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.SSO_CAS_URL;
+import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -46,6 +48,48 @@ class ConfigurationServiceTest {
     @BeforeEach
     public void setUp() {
         Mockito.clearInvocations(testInstance);
+    }
+
+    @Test
+    void ssoRequiresItsServerUrl() {
+        doReturn(List.of(SMPUserAuthenticationTypes.SSO)).when(configurationDaoMock).getPropertyValue(UI_AUTHENTICATION_TYPES);
+        assertTrue(assertThrows(SMPRuntimeException.class, testInstance::getCasURLRequiredForSso)
+                .getMessage().contains("smp.sso.cas.url"));
+    }
+
+    @Test
+    void ssoRequiresItsCallbackUrl() {
+        doReturn(List.of(SMPUserAuthenticationTypes.SSO)).when(configurationDaoMock).getPropertyValue(UI_AUTHENTICATION_TYPES);
+        assertTrue(assertThrows(SMPRuntimeException.class, testInstance::getCasCallbackURLRequiredForSso)
+                .getMessage().contains("smp.sso.cas.callback.url"));
+    }
+
+    @Test
+    void disabledSsoNeedsNeitherUrl() {
+        assertNull(testInstance.getCasURLRequiredForSso());
+        assertNull(testInstance.getCasCallbackURLRequiredForSso());
+    }
+
+    @Test
+    void configuredSsoUrlsAreReturnedUnchanged() throws MalformedURLException {
+        URL url = new URL("https://cas.example.org/cas");
+        doReturn(List.of(SMPUserAuthenticationTypes.SSO)).when(configurationDaoMock).getPropertyValue(UI_AUTHENTICATION_TYPES);
+        doReturn(url).when(configurationDaoMock).getPropertyValue(SSO_CAS_URL);
+        doReturn(url).when(configurationDaoMock).getPropertyValue(SSO_CAS_CALLBACK_URL);
+        assertSame(url, testInstance.getCasURLRequiredForSso());
+        assertSame(url, testInstance.getCasCallbackURLRequiredForSso());
+    }
+
+    @Test
+    void proxyCredentialsRequireANonemptyPasswordOnlyWhenAUserIsConfigured() {
+        assertDoesNotThrow(testInstance::requireProxyCredentialsComplete);
+        doReturn("user").when(configurationDaoMock).getPropertyValue(HTTP_PROXY_USER);
+        assertTrue(assertThrows(SMPRuntimeException.class, testInstance::requireProxyCredentialsComplete)
+                .getMessage().contains("smp.proxy.password"));
+        doReturn("").when(configurationDaoMock).getPropertyValue(HTTP_PROXY_PASSWORD);
+        assertThrows(SMPRuntimeException.class, testInstance::requireProxyCredentialsComplete);
+        doReturn("   ").when(configurationDaoMock).getPropertyValue(HTTP_PROXY_PASSWORD);
+        assertDoesNotThrow(testInstance::requireProxyCredentialsComplete);
     }
 
     @Test

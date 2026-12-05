@@ -59,7 +59,6 @@ import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
-import org.springframework.web.server.adapter.ForwardedHeaderTransformer;
 
 import java.net.URL;
 import java.util.ArrayList;
@@ -212,15 +211,15 @@ public class UISecurityConfig {
             LOG.warn("Bean [{}] is not configured because SSO CAS authentication is not enabled!", CasAuthenticationEntryPoint.class);
             return null;
         }
-        String casUrl = configurationService.getCasURL().toString();
+        String casUrl = configurationService.getCasURLRequiredForSso().toString();
         String casLoginPath = configurationService.getCasURLPathLogin();
         String casUrlLogin = Strings.CS.removeEnd(casUrl, "/") + Strings.CS.prependIfMissing(casLoginPath, "/");
-        URL path = configurationService.getCasCallbackUrl();
+        URL path = configurationService.getCasCallbackURLRequiredForSso();
 
         // create service properties
         ServiceProperties serviceProperties = new ServiceProperties();
         serviceProperties.setArtifactParameter(ServiceProperties.DEFAULT_CAS_ARTIFACT_PARAMETER);
-        serviceProperties.setService(path != null ? path.toExternalForm() : "null");
+        serviceProperties.setService(path.toExternalForm());
         serviceProperties.setAuthenticateAllArtifacts(true);
         // create entry point
         CasAuthenticationEntryPoint entryPoint = new CasAuthenticationEntryPoint();
@@ -310,7 +309,11 @@ public class UISecurityConfig {
 
     @Bean
     public CsrfTokenRepository tokenRepository() {
-        return CookieCsrfTokenRepository.withHttpOnlyFalse();
+        CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        // the CSRF cookie carries the same Secure attribute as the session cookie, so one
+        // setting governs every cookie the console issues, read at every token save
+        repository.setCookieCustomizer(cookie -> cookie.secure(configurationService.getSessionCookieSecure()));
+        return repository;
     }
 
     @Bean
@@ -347,20 +350,4 @@ public class UISecurityConfig {
         return new HttpSessionEventPublisher();
     }
 
-    /*
-     * Bean removes "Forwarded" and "X-Forwarded-*" headers if 'smp.http.forwarded.headers.enabled' is set to false.
-     * Else it extracts values from "Forwarded" and "X-Forwarded-*" headers to override the request URI so to reflects
-     * the client-originated protocol and address.
-     *
-     * NOTE: Enable use of headers with "security considerations" since an application cannot know if the headers were
-     * added by a proxy, as intended, or by a malicious client.
-     */
-    //@Bean(SMP_FORWARDED_HEADER_TRANSFORMER_BEAN)
-    @Bean
-    public ForwardedHeaderTransformer smpForwardedHeaderTransformer() {
-        ForwardedHeaderTransformer forwardedHeaderTransformer = new ForwardedHeaderTransformer();
-        forwardedHeaderTransformer.setRemoveOnly(false);
-        return forwardedHeaderTransformer;
-
-    }
 }

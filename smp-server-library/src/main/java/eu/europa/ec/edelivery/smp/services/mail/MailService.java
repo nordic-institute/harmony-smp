@@ -34,6 +34,9 @@ import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 
+import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.SMP_ALERT_MAIL_FROM;
+import static eu.europa.ec.edelivery.smp.exceptions.ErrorMessageArgument.PROPERTY_NAME;
+
 
 /**
  * Mail service for mail for constitution and submission. The class was heavily inspired by Domibus
@@ -58,11 +61,17 @@ public class MailService {
 
 
     public String sendMail(final MailDataModel model, final String from, final String to) {
+        if (StringUtils.isBlank(javaMailSender.getHost())) {
+            LOG.debug("Skipping alert mail to [{}]: SMTP host not configured.", to);
+            return null;
+        }
+
         if (StringUtils.isBlank(to)) {
             throw new IllegalArgumentException("The 'to' property cannot be null");
         }
         if (StringUtils.isBlank(from)) {
-            throw new IllegalArgumentException("The 'from' property cannot be null");
+            throw new SMPRuntimeException(ErrorMessageType.CONFIGURATION_MISSING_PROPERTY)
+                    .addParam(PROPERTY_NAME, SMP_ALERT_MAIL_FROM.getProperty());
         }
 
 

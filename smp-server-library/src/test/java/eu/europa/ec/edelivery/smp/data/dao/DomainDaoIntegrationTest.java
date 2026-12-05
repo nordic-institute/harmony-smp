@@ -22,14 +22,13 @@ import eu.europa.ec.edelivery.smp.data.model.DBDomain;
 import eu.europa.ec.edelivery.smp.exceptions.SMPRuntimeException;
 import eu.europa.ec.edelivery.smp.testutil.TestConstants;
 import eu.europa.ec.edelivery.smp.testutil.TestDBUtils;
-import org.hamcrest.CoreMatchers;
+import jakarta.persistence.PersistenceException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.Optional;
 
-import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -73,8 +72,8 @@ class DomainDaoIntegrationTest extends AbstractBaseDao {
         d2.setDomainCode(TestConstants.TEST_DOMAIN_CODE_1);
 
         // execute
-        Exception exception = assertThrows(Exception.class, () -> testInstance.persistFlushDetach(d2));
-        assertThat(exception.getMessage(), CoreMatchers.containsString("Unique index or primary key violation"));
+        PersistenceException exception = assertThrows(PersistenceException.class, () -> testInstance.persistFlushDetach(d2));
+        TestDBUtils.assertConstraintViolation(exception);
     }
 
     @Test

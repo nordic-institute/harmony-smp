@@ -21,17 +21,24 @@ package eu.europa.ec.edelivery.smp.data.dao;
 
 import eu.europa.ec.edelivery.security.utils.SecurityUtils;
 import eu.europa.ec.edelivery.smp.config.DatabaseProperties;
+import eu.europa.ec.edelivery.smp.config.HarmonyConfigurationResolver;
+import eu.europa.ec.edelivery.smp.config.HarmonyConfigurationResolver.ResolvedConfiguration;
+import eu.europa.ec.edelivery.smp.config.HarmonyFatalValueException;
 import eu.europa.ec.edelivery.smp.config.PropertyUpdateListener;
 import eu.europa.ec.edelivery.smp.config.SMPEnvironmentProperties;
 import eu.europa.ec.edelivery.smp.config.enums.SMPEnvPropertyEnum;
 import eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum;
 import eu.europa.ec.edelivery.smp.config.enums.SMPPropertyTypeEnum;
-import eu.europa.ec.edelivery.smp.config.init.SMPConfigurationInitializer;
+import eu.europa.ec.edelivery.smp.config.env.HarmonyProvenance.Feed;
+import eu.europa.ec.edelivery.smp.config.init.HarmonyConfigBoot;
 import eu.europa.ec.edelivery.smp.data.model.DBConfiguration;
 import eu.europa.ec.edelivery.smp.exceptions.SMPRuntimeException;
 import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
 import eu.europa.ec.edelivery.smp.utils.PropertyUtils;
+import jakarta.annotation.PostConstruct;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.TypedQuery;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -40,7 +47,10 @@ import org.springframework.context.event.ContextRefreshedEvent;
 import org.springframework.context.event.ContextStoppedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -48,6 +58,7 @@ import java.nio.file.Paths;
 import java.security.KeyException;
 import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
 import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.*;
@@ -62,21 +73,42 @@ import static eu.europa.ec.edelivery.smp.exceptions.ErrorMessageType.*;
 public class ConfigurationDao extends BaseDao<DBConfiguration> {
 
     private static final SMPLogger LOG = SMPLoggerFactory.getLogger(ConfigurationDao.class);
-    boolean isRefreshProcess = false;
-    final Properties cachedProperties = new Properties();
-    Map<String, Object> cachedPropertyValues = new HashMap<>();
+    // serializes rebuilds without ever skipping one, see reloadPropertiesFromDatabasePrivate
+    private final ReentrantLock rebuildLock = new ReentrantLock();
+    // the rebuild's reads run in a transaction of their own, opened under the lock
+    private final TransactionTemplate rebuildTransaction;
+    // swapped by reference, never mutated in place, so a lock-free reader sees a whole snapshot
+    volatile Properties cachedProperties = new Properties();
+    volatile Map<String, Object> cachedPropertyValues = new HashMap<>();
+    // max(lastUpdatedOn) at the last load, the watermark the pending-update queries read from
     OffsetDateTime lastUpdate = null;
+    // the stored content the published snapshot was built from: a refresh tick rebuilds only when the
+    // store's logical content (which rows exist and what each holds) differs from it, so a peer's
+    // write that leaves max(lastUpdatedOn) and the row count unchanged is still detected
+    volatile StoredContent lastPublishedContent = null;
+    // have we loaded at least once, so an empty table does not refresh on every read
+    volatile boolean initialized = false;
     OffsetDateTime initiateDate = null;
     boolean serverRestartNeeded = false;
     private final VaultDao vaultDao;
+    // everything that happens once per boot, including the operator provenance the rebuild and the UI
+    // lock both read. Its units commit in transactions of their own, through the application's
+    // transaction manager
+    private final HarmonyConfigBoot harmonyConfigBoot;
 
     protected final SMPEnvironmentProperties environmentProperties = SMPEnvironmentProperties.getInstance();
     protected final ApplicationContext applicationContext;
 
 
-    public ConfigurationDao(ApplicationContext applicationContext, VaultDao vaultDao) {
+    public ConfigurationDao(ApplicationContext applicationContext, VaultDao vaultDao,
+                            EntityManagerFactory entityManagerFactory,
+                            PlatformTransactionManager transactionManager) {
         this.applicationContext = applicationContext;
         this.vaultDao = vaultDao;
+        this.harmonyConfigBoot = new HarmonyConfigBoot(transactionManager,
+                entityManagerFactory);
+        this.rebuildTransaction = new TransactionTemplate(transactionManager);
+        this.rebuildTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /**
@@ -104,6 +136,16 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
         }
 
         return setPropertyToDatabase(optionalSMPPropertyEnum.get(), value, null);
+    }
+
+    /**
+     * Applies a batch of property edits in one transaction: all of them or none. The caller applies
+     * the committed result to the runtime by rebuilding after this method returns, so nothing built
+     * from this batch is ever published before it is durable.
+     */
+    @Transactional
+    public void setPropertiesToDatabase(Map<String, String> propertyValues) {
+        propertyValues.forEach(this::setPropertyToDatabase);
     }
 
     @Transactional
@@ -182,46 +224,50 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
 
     @Transactional
     public String getCachedProperty(String property, String defValue) {
-        if (lastUpdate == null) {
-            // init properties
-            refreshProperties();
-        }
         return cachedProperties.getProperty(property, defValue);
     }
 
     @Transactional
     public <T> T getPropertyValue(SMPPropertyEnum key) {
-        if (lastUpdate == null) {
-            // init properties
-            refreshProperties();
-        }
         if (key.isEncrypted()) {
             return (T) getSecurityToken(key);
         }
         return (T) cachedPropertyValues.get(key.getProperty());
     }
 
+    /**
+     * Builds the configuration once, as part of this bean's own initialization, so every consumer
+     * that receives the DAO receives a configuration that is already built: the boot pass settles the
+     * security material and publishes the first snapshot, and a pass that fails fails the
+     * initialization, so a node whose configuration could not be built refuses to serve instead of
+     * answering with factory defaults. The pass commits each of its units before the rebuild runs,
+     * so the snapshot published here is read after them and carries what they settled. The listeners
+     * are not notified from here: the context is not initialized yet, and the refresh event that
+     * follows hands them the published snapshot.
+     */
+    @PostConstruct
+    public void prepareConfiguration() {
+        harmonyConfigBoot.run(environmentProperties, getSecurityFolder(), this::reloadPropertiesFromDatabasePrivate);
+    }
+
     @Transactional
     public void refreshAndUpdateProperties() {
-        // get update
-        OffsetDateTime lastUpdateFromDB = getLastUpdate();
-        if (lastUpdate == null || lastUpdateFromDB == null || lastUpdateFromDB.isAfter(lastUpdate)) {
+        if (shouldReload(StoredContent.read(memEManager))) {
             reloadPropertiesFromDatabase();
             // check and update non encrypted tokens
             updateCurrentEncryptedValues();
         } else {
-            LOG.info("Skip property update because max(LastUpdate) of properties in database is not changed: [{}].", lastUpdateFromDB);
+            LOG.info("Skip property update: the stored configuration is unchanged since it was last published.");
         }
     }
 
     @Transactional
     public void refreshProperties() {
-        // get update
-        OffsetDateTime lastUpdateFromDB = getLastUpdate();
-        if (lastUpdate == null || lastUpdateFromDB == null || lastUpdateFromDB.isAfter(lastUpdate)) {
+        // one sample of the stored content per tick: an unchanged store neither rebuilds nor fans out
+        if (shouldReload(StoredContent.read(memEManager))) {
             reloadPropertiesFromDatabasePrivate();
         } else {
-            LOG.info("Skip property update because max(LastUpdate) of properties in database is not changed: [{}].", lastUpdateFromDB);
+            LOG.info("Skip property update: the stored configuration is unchanged since it was last published.");
         }
     }
 
@@ -231,40 +277,146 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
     }
 
     protected void reloadPropertiesFromDatabasePrivate() {
-        if (!isRefreshProcess) {
-            isRefreshProcess = true;
-            DatabaseProperties newProperties = new DatabaseProperties(memEManager);
-            if (newProperties.isEmpty()) {
-                LOG.info("Database property table is empty! INITIALIZE DATABASE PROPERTIES");
-                SMPConfigurationInitializer configurationInitializer = new SMPConfigurationInitializer(memEManager, environmentProperties);
-                newProperties = configurationInitializer.getDatabaseProperties();
-                newProperties.setLastUpdate(OffsetDateTime.now());
-            }
+        // Rebuilds serialize and none is ever skipped: upstream returned on a busy guard, which could
+        // silently discard the apply of a console edit. The wait is bounded by one rebuild, so a
+        // caller that already holds a transaction keeps its pooled connection for that bound alone,
+        // and a plain lock is enough because nothing this short is worth interrupting.
+        CommittedSnapshot snapshot;
+        rebuildLock.lock();
+        try {
+            // The reads run in a transaction of their own, opened under the lock, so the snapshot is
+            // always built from committed state read after any concurrent rebuild published, and
+            // publications are monotone whatever transaction the caller holds.
+            snapshot = rebuildTransaction.execute(status -> {
+                DatabaseProperties databaseProperties = new DatabaseProperties(memEManager);
+                updateDeprecatedValues(databaseProperties);
+                // operator env is a live tier above the store on every rebuild, so the cron reload cannot
+                // wipe it. One invalid value falls to the next source instead of aborting the whole cycle
+                ResolvedConfiguration resolved = HarmonyConfigurationResolver.resolve(
+                        databaseProperties, harmonyConfigBoot.provenance(), getSecurityFolder(), this::parseSingleValue);
+                return new CommittedSnapshot(resolved, databaseProperties.getLastUpdate(),
+                        StoredContent.read(memEManager));
+            });
+            // atomic publish: swap whole snapshots, never mutate the live maps in place
+            cachedProperties = snapshot.resolved().effectiveRaw();
+            cachedPropertyValues = snapshot.resolved().parsedValues();
+            lastUpdate = snapshot.lastUpdate();
+            // the input the next refresh tick compares the store against, read in the same transaction
+            // as the rows this snapshot was built from
+            lastPublishedContent = snapshot.content();
+            initialized = true;
+            warnOnMissingMandatoryProperties();
+            warnOnInconsistentSmlConfiguration();
+        } finally {
+            rebuildLock.unlock();
+        }
+        // update all listeners from the snapshot just published, outside the lock so listener work
+        // (including vault I/O) never extends the serialization
+        updatePropertyListeners(snapshot.resolved());
+    }
 
-            Map<String, Object> resultProperties;
+    /** What one rebuild read from committed state: the snapshot, its watermark and the content it was built from. */
+    private record CommittedSnapshot(ResolvedConfiguration resolved, OffsetDateTime lastUpdate,
+                                     StoredContent content) {
+    }
+
+    /**
+     * The logical content of the configuration store: which rows exist and the representation each
+     * holds, before any decryption or parsing. Two reads with the same rows and values are equal,
+     * whatever their timestamps, so comparing them is what tells a changed store from an unchanged
+     * one. A row holding no value is kept as present, distinct from a removed row.
+     */
+    record StoredContent(Map<String, String> rowsByKey) {
+
+        static StoredContent read(EntityManager entityManager) {
+            Map<String, String> rows = new HashMap<>();
+            for (DBConfiguration row : entityManager
+                    .createNamedQuery("DBConfiguration.getAll", DBConfiguration.class).getResultList()) {
+                rows.put(row.getProperty(), row.getValue());
+            }
+            return new StoredContent(Collections.unmodifiableMap(rows));
+        }
+
+        /** Counts only: a row may hold a secret. */
+        @Override
+        public String toString() {
+            return "StoredContent[rows=" + rowsByKey.size() + "]";
+        }
+    }
+
+    /**
+     * The above-store operator or derived environment feed governing a property, if any. Present means
+     * the property is environment-locked: the UI renders it read-only and suppresses its pending and
+     * restart-needed state (it cannot be edited here, and env changes apply only on restart).
+     */
+    public Optional<Feed> getOperatorProvenance(SMPPropertyEnum key) {
+        return harmonyConfigBoot.provenance().aboveStoreFeed(key.getProperty());
+    }
+
+    /**
+     * Whether a fresh sample of the store differs from what the published snapshot was built from.
+     * The environment is immutable within a process, so only a store change warrants a reload, and a
+     * change is a difference in the rows or their values: a write that keeps max(lastUpdatedOn) and
+     * the row count where they were still counts, and an unchanged store never rebuilds.
+     */
+    private boolean shouldReload(StoredContent fresh) {
+        return !initialized || !fresh.equals(lastPublishedContent);
+    }
+
+    /**
+     * Parses one resolved raw value into its effective object, applying the upstream encryption and
+     * type rules. Encrypted values normalise to String whichever tier wins, so an {@code {DEC}} env
+     * wrap and a stored ciphertext yield the same type and listeners behave identically.
+     *
+     * @throws SMPRuntimeException if the raw value is invalid (drives the resolver fall-through)
+     */
+    private Object parseSingleValue(SMPPropertyEnum property, String value, File encryptionKeyFile) {
+        if (property == ENCRYPTION_FILENAME) {
+            return new File(getSecurityFolder(), value);
+        }
+        if (property.isEncrypted()) {
+            if (StringUtils.isBlank(value)) {
+                return null;
+            }
+            if (value.startsWith(SecurityUtils.DECRYPTED_TOKEN_PREFIX)) {
+                return SecurityUtils.getNonEncryptedValue(value);
+            }
             try {
-                resultProperties = validateConfiguration(newProperties);
+                return decryptStringToString(property, value, encryptionKeyFile);
             } catch (SMPRuntimeException ex) {
-                LOG.error("Throwable error occurred while refreshing configuration. Configuration was not changed!  Error: [{}]", ExceptionUtils.getRootCauseMessage(ex));
-                isRefreshProcess = false;
-                return;
+                // a stored ciphertext that will not decrypt signals a wrong or missing encryption
+                // key, not a recoverable tuning typo: flag it fatal so the resolver aborts the rebuild
+                // instead of silently falling through to the (empty) default secret.
+                throw new HarmonyFatalValueException(
+                        "Cannot decrypt encrypted property [" + property.getProperty() + "]: the row was "
+                                + "encrypted under another key. Restore the encryption key file matching the "
+                                + "stored values from a coherent backup.", ex);
             }
-            try {
-                synchronized (cachedProperties) {
-                    cachedProperties.clear();
-                    cachedPropertyValues.clear();
-                    cachedProperties.putAll(newProperties);
-                    cachedPropertyValues.putAll(resultProperties);
-                    // setup last update
-                    lastUpdate = newProperties.getLastUpdate();
+        }
+        return PropertyUtils.parseProperty(property, value, getSecurityFolder());
+    }
+
+    private void warnOnMissingMandatoryProperties() {
+        List<String> missing = new ArrayList<>();
+        for (SMPPropertyEnum prop : SMPPropertyEnum.values()) {
+            if (prop.isMandatory() && StringUtils.isEmpty(cachedProperties.getProperty(prop.getProperty()))) {
+                missing.add(prop.getProperty());
+            }
+        }
+        if (!missing.isEmpty()) {
+            LOG.error("Missing mandatory properties: [{}]. Fix the SMP configuration!", missing);
+        }
+    }
+
+    private void warnOnInconsistentSmlConfiguration() {
+        Boolean smlEnabled = (Boolean) cachedPropertyValues.get(SML_ENABLED.getProperty());
+        if (Boolean.TRUE.equals(smlEnabled)) {
+            for (SMPPropertyEnum required : new SMPPropertyEnum[]{SML_URL, SML_PHYSICAL_ADDRESS, SML_LOGICAL_ADDRESS}) {
+                if (cachedPropertyValues.get(required.getProperty()) == null) {
+                    LOG.warn("SML integration is enabled but [{}] is not set. SML features will not work until it is configured.",
+                            required.getProperty());
                 }
-            } finally {
-                isRefreshProcess = false;
             }
-            // update all listeners
-            updatePropertyListeners();
-        } else {
-            LOG.warn("Refreshing of database properties is already in process!");
         }
     }
 
@@ -288,8 +440,21 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
 
     protected void setInitializedTime(OffsetDateTime dateTime) {
         initiateDate = dateTime;
-        // update property listeners for the first time
-        updatePropertyListeners();
+        // update property listeners for the first time, from the snapshot currently published
+        updatePropertyListeners(publishedConfiguration());
+    }
+
+    /**
+     * The snapshot currently published, its raw and parsed maps read together under the rebuild
+     * lock that every publication holds, so the two always come from the same rebuild.
+     */
+    private ResolvedConfiguration publishedConfiguration() {
+        rebuildLock.lock();
+        try {
+            return new ResolvedConfiguration(cachedProperties, cachedPropertyValues);
+        } finally {
+            rebuildLock.unlock();
+        }
     }
 
 
@@ -301,7 +466,15 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
         return initiateDate != null;
     }
 
-    private void updatePropertyListeners() {
+    /**
+     * Fans one published snapshot out to every listener. Each listener's arguments, and the
+     * conditions and values of the Vault update, are built from that one sample, so a rebuild that
+     * publishes meanwhile cannot hand two listeners, or one listener's two updates, different
+     * configurations. A listener that throws does not stop the others: its failure is logged, the
+     * remaining listeners still receive the update, and one exception naming every failed listener
+     * is thrown after the loop.
+     */
+    private void updatePropertyListeners(ResolvedConfiguration published) {
         // wait to get all property listener beans to avoid cyclic initialization
         // some beans are using ConfigurationService also are in PropertyUpdateListener
         // for listener to update properties
@@ -316,7 +489,20 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
             return;
         }
 
-        updateListenerList.forEach(this::updateListener);
+        List<String> failed = new ArrayList<>();
+        for (Map.Entry<String, PropertyUpdateListener> entry : updateListenerList.entrySet()) {
+            try {
+                updateListener(entry.getKey(), entry.getValue(), published);
+            } catch (RuntimeException failure) {
+                LOG.error("Property update listener [{}] failed: [{}]. The remaining listeners are still updated",
+                        entry.getKey(), ExceptionUtils.getRootCauseMessage(failure), failure);
+                failed.add(entry.getKey());
+            }
+        }
+        if (!failed.isEmpty()) {
+            throw new IllegalStateException("Property update listeners failed: " + failed
+                    + ". The configuration was published, their consumers may need a restart or a reconfiguration");
+        }
     }
 
     /**
@@ -327,17 +513,18 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
     }
 
     protected void updateListener(String name, PropertyUpdateListener listener) {
+        updateListener(name, listener, publishedConfiguration());
+    }
+
+    private void updateListener(String name, PropertyUpdateListener listener, ResolvedConfiguration published) {
         LOG.debug("updateListener [{}]", name);
+        Map<String, Object> publishedValues = published.parsedValues();
         EnumMap<SMPPropertyEnum, Object> mapProp = new EnumMap<>(SMPPropertyEnum.class);
         for (SMPPropertyEnum prop : listener.handledProperties()) {
             LOG.debug("Put property [{}]", prop.getProperty());
-            if (this.cachedPropertyValues == null) {
-                LOG.error("cachedPropertyValues is FOR SOME REASON NULL ");
-            }
-            if (this.cachedPropertyValues != null && this.cachedPropertyValues.containsKey(prop.getProperty())) {
-                LOG.debug("Put property [{}] value [{}]", prop.getProperty(),
-                        this.cachedPropertyValues.get(prop.getProperty()));
-                mapProp.put(prop, this.cachedPropertyValues.get(prop.getProperty()));
+            if (publishedValues.containsKey(prop.getProperty())) {
+                LOG.debug("Put property [{}] from the published map", prop.getProperty());
+                mapProp.put(prop, publishedValues.get(prop.getProperty()));
             } else {
                 LOG.debug("Property [{}] does not exist in cached map!", prop.getProperty());
             }
@@ -345,12 +532,14 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
         listener.updateProperties(mapProp);
         //
         if (listener instanceof VaultDao vaultListener) {
-            updateVaultManagedProperties(vaultListener);
+            updateVaultManagedProperties(vaultListener, published.effectiveRaw());
         }
     }
 
-    private void updateVaultManagedProperties(VaultDao vaultListener) {
-        if (!isVaultEnabled() || !isVaultWriteEnabled()) {
+    private void updateVaultManagedProperties(VaultDao vaultListener, Properties published) {
+        if (!Boolean.parseBoolean(published.getProperty(VAULT_ENABLED.getProperty(), VAULT_ENABLED.getDefValue()))
+                || !Boolean.parseBoolean(published.getProperty(VAULT_PERMISSION_WRITE_ENABLED.getProperty(),
+                VAULT_PERMISSION_WRITE_ENABLED.getDefValue()))) {
             LOG.debug("Vault is not enabled or write permission is disabled. Skip vault property update!");
             return;
         }
@@ -359,8 +548,8 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
                 .toList();
         Map<SMPPropertyEnum, Object> vaultProp = new HashMap<>();
         for (SMPPropertyEnum prop : vaultProperties) {
-            if (cachedProperties.containsKey(prop.getProperty())) {
-                String val = cachedProperties.getProperty(prop.getProperty());
+            if (published.containsKey(prop.getProperty())) {
+                String val = published.getProperty(prop.getProperty());
                 String decVal = null;
                 try {
                     decVal = decryptStringToString(prop, val);
@@ -418,6 +607,16 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
     }
 
     /**
+     * The property names the configuration store holds a row for. A row is the signal that the console
+     * owns the value, so this is what tells the administration page which properties can be reset.
+     */
+    public Set<String> getStoredPropertyNames() {
+        return new HashSet<>(memEManager
+                .createNamedQuery("DBConfiguration.getAllPropertyNames", String.class)
+                .getResultList());
+    }
+
+    /**
      * Method returns all properties which were changed in database and not yet updated in application by the cron job
      *
      * @return List of changed properties.
@@ -433,41 +632,6 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
         return query.getResultList();
     }
 
-    public Map<String, Object> validateConfiguration(Properties properties) {
-        LOG.debug("Validate configuration properties.");
-        // test if all mandatory properties exists
-        List<String> lstMissingProperties = new ArrayList<>();
-        for (SMPPropertyEnum prop : SMPPropertyEnum.values()) {
-            if (prop.isMandatory() && StringUtils.isEmpty(getProperty(properties, prop))) {
-                lstMissingProperties.add(prop.getProperty());
-            }
-        }
-
-        if (!lstMissingProperties.isEmpty()) {
-            LOG.error("Missing mandatory properties: [{}]. Fix the SMP configuration!", lstMissingProperties);
-        }
-        // update deprecated values
-        properties = updateDeprecatedValues(properties);
-        Map<String, Object> propertyValues = parseProperties(properties);
-
-        // property validation
-        File encFile = (File) propertyValues.get(ENCRYPTION_FILENAME.getProperty());
-        checkFileExist(encFile);
-
-        File keyStore = (File) propertyValues.get(KEYSTORE_FILENAME.getProperty());
-        checkFileExist(keyStore);
-
-        // check SML integration data
-        Boolean isSMLEnabled = (Boolean) propertyValues.get(SML_ENABLED.getProperty());
-        if (isSMLEnabled != null && isSMLEnabled) {
-            // if SML is enabled then following properties are mandatory
-            validateIfExists(propertyValues, SML_URL);
-            validateIfExists(propertyValues, SML_PHYSICAL_ADDRESS);
-            validateIfExists(propertyValues, SML_LOGICAL_ADDRESS);
-        }
-        return propertyValues;
-    }
-
     @Transactional
     public void updateCurrentEncryptedValues() {
         for (SMPPropertyEnum prop : SMPPropertyEnum.values()) {
@@ -479,54 +643,6 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
         }
     }
 
-
-    protected void validateBasicProperties(Properties properties) {
-        LOG.debug("Validated the basic configuration properties.");
-        // retrieve and validate  configuration dir and encryption filename
-        // because they are important for 'parsing and validating' other parameters
-        String encryptionKeyFilename = getProperty(properties, ENCRYPTION_FILENAME);
-        if (StringUtils.isBlank(encryptionKeyFilename)) {
-            throw new SMPRuntimeException(CONFIGURATION_MANDATORY_ENCRYPTION_FILE_NAME)
-                    .addParam(PROPERTY_NAME, ENCRYPTION_FILENAME.getProperty());
-        }
-
-        File configFolder = getSecurityFolder();
-        if (!configFolder.exists()) {
-            LOG.error("Configuration folder [{}] (absolute path: [{}]) does not exist. Try to create folder", configFolder.getPath(), configFolder.getAbsolutePath());
-            if (!configFolder.mkdirs()) {
-                throw new SMPRuntimeException(CONFIGURATION_FOLDER_CREATION)
-                        .addParam(PATH, configFolder.getPath())
-                        .addParam(ABSOLUTE_PATH, configFolder.getAbsolutePath());
-            }
-        }
-        if (!configFolder.isDirectory()) {
-            throw new SMPRuntimeException(CONFIGURATION_FOLDER_NOT_DIRECTORY)
-                    .addParam(PATH, configFolder.getPath())
-                    .addParam(ABSOLUTE_PATH, configFolder.getAbsolutePath());
-
-        }
-
-        File encryptionKeyFile = new File(configFolder, encryptionKeyFilename);
-        if (!encryptionKeyFile.exists() || !encryptionKeyFile.isFile()) {
-            throw new SMPRuntimeException(CONFIGURATION_ENCRYPTION_FILE_NOT_FILE)
-                    .addParam(ABSOLUTE_PATH, encryptionKeyFile.getAbsolutePath());
-        }
-
-        File localeFolder = getLocaleFolder();
-        if (!localeFolder.exists()) {
-            LOG.error("Configuration folder [{}] (absolute path: [{}]) does not exist. Try to create folder", localeFolder.getPath(), localeFolder.getAbsolutePath());
-            if (!localeFolder.mkdirs()) {
-                throw new SMPRuntimeException(CONFIGURATION_LOCALE_FOLDER_CREATION)
-                        .addParam(PATH, localeFolder.getPath())
-                        .addParam(ABSOLUTE_PATH, localeFolder.getAbsolutePath());
-            }
-        }
-        if (!localeFolder.isDirectory()) {
-            throw new SMPRuntimeException(CONFIGURATION_LOCALE_FOLDER_NOT_DIRECTORY)
-                    .addParam(PATH, localeFolder.getPath())
-                    .addParam(ABSOLUTE_PATH, localeFolder.getAbsolutePath());
-        }
-    }
 
     /**
      * Method validates if new value for deprecated value is already set. If not it set the value from deprecated property if exists!
@@ -543,75 +659,6 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
         }
 
         return properties;
-    }
-
-
-    protected Map<String, Object> parseProperties(Properties properties) {
-        LOG.debug("Parse configuration properties.");
-        // retrieve and validate  configuration dir and encryption filename
-        // because they are important for 'parsing and validating' other parameters
-        validateBasicProperties(properties);
-        String encryptionKeyFilename = getProperty(properties, ENCRYPTION_FILENAME);
-
-        File configFolder = getSecurityFolder();
-        File encryptionKeyFile = new File(configFolder, encryptionKeyFilename);
-
-        HashMap<String, Object> propertyValues = new HashMap<>();
-        // put the first two values
-
-        propertyValues.put(ENCRYPTION_FILENAME.getProperty(), encryptionKeyFile);
-
-        // parse properties
-        for (SMPPropertyEnum prop : SMPPropertyEnum.values()) {
-            if (prop.equals(ENCRYPTION_FILENAME)) {
-                // already checked and added to property values.
-                continue;
-            }
-            String value = properties.getProperty(prop.getProperty(), prop.getDefValue());
-            Object parsedProperty;
-            if (prop.isEncrypted()) {
-                // try to decrypt it.
-                if (StringUtils.isBlank(value)) {
-                    parsedProperty = null;
-                } else if (value.startsWith(SecurityUtils.DECRYPTED_TOKEN_PREFIX)) {
-                    parsedProperty = SecurityUtils.getNonEncryptedValue(value);
-                } else {
-                    parsedProperty = decryptString(prop, value, encryptionKeyFile);
-                }
-            } else {
-                parsedProperty = PropertyUtils.parseProperty(prop, value, configFolder);
-            }
-            propertyValues.put(prop.getProperty(), parsedProperty);
-        }
-        LOG.debug("Parsed [{}] configuration properties.", propertyValues.size());
-        return propertyValues;
-    }
-
-    private static void validateIfExists(Map<String, Object> propertyValues, SMPPropertyEnum key) {
-        Object value = propertyValues.get(key.getProperty());
-        if (value == null) {
-            throw new SMPRuntimeException(CONFIGURATION_MISSING_PROPERTY)
-                    .addParam(PROPERTY_NAME, key.getProperty());
-        }
-    }
-
-
-    /**
-     * Checks if the file exists and is a file.
-     *
-     * @param file the file to check
-     * @throws SMPRuntimeException if the file does not exist or is not a file
-     */
-    private static void checkFileExist(File file) {
-        if (file == null || !file.exists()) {
-            throw new SMPRuntimeException(CONFIGURATION_FILE_NOT_EXISTS)
-                    .addParam(ABSOLUTE_PATH, file == null ? "null" : file.getAbsolutePath());
-        } else {
-            if (!file.isFile()) {
-                throw new SMPRuntimeException(CONFIGURATION_FILE_NOT_FILE)
-                        .addParam(ABSOLUTE_PATH, file.getAbsolutePath());
-            }
-        }
     }
 
 
@@ -679,7 +726,13 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
         query.setParameter("serverStartedDate", initiateDate);
         query.setParameter("restartPropertyList", SMPPropertyEnum.getRestartOnChangeProperties().stream().map(SMPPropertyEnum::getProperty).collect(Collectors.toList()));
 
-        return query.getResultList();
+        // env-locked restart-needed properties never raise the banner: they cannot be edited in the
+        // UI and an environment change applies on restart, so a stored row is not a pending restart
+        return query.getResultList().stream()
+                .filter(config -> SMPPropertyEnum.getByProperty(config.getProperty())
+                        .map(prop -> getOperatorProvenance(prop).isEmpty())
+                        .orElse(true))
+                .collect(Collectors.toList());
     }
 
     public boolean isServerRestartNeeded() {

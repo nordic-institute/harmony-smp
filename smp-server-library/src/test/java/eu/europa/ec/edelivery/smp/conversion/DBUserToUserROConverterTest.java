@@ -58,6 +58,27 @@ class DBUserToUserROConverterTest {
     private DBUserToUserROConverter converter = new DBUserToUserROConverter(credentialDao, configurationService);
 
     @Test
+    void bothCredentialViewsReadTheMarkerAndTreatANullDateAsNoExpiry() {
+        givenAnExistingUser("password", null, null);
+        DBCredential credential = source.getUserCredentials().get(0);
+        Mockito.doReturn(List.of(credential)).when(credentialDao).findUserCredentialForByUserIdTypeAndTarget(
+                Mockito.any(), Mockito.any(CredentialType.class), Mockito.any(CredentialTargetType.class));
+        DBCredentialToCredentialROConverter credentialConverter = new DBCredentialToCredentialROConverter(configurationService);
+        assertThat(converter.convert(source).isPasswordExpired()).isFalse();
+        assertThat(credentialConverter.convert(credential).isExpired()).isFalse();
+        credential.setChangeRequired(true);
+        credential.setExpireOn(OffsetDateTime.now().plusDays(30));
+        assertThat(converter.convert(source).isPasswordExpired()).isTrue();
+        assertThat(credentialConverter.convert(credential).isExpired()).isTrue();
+        credential.setChangeRequired(false);
+        assertThat(converter.convert(source).isPasswordExpired()).isFalse();
+        assertThat(credentialConverter.convert(credential).isExpired()).isFalse();
+        credential.setExpireOn(OffsetDateTime.now().minusDays(1));
+        assertThat(converter.convert(source).isPasswordExpired()).isTrue();
+        assertThat(credentialConverter.convert(credential).isExpired()).isTrue();
+    }
+
+    @Test
     void returnsThePasswordAsNotExpiredForCertificateOnlyUsers() {
         givenAnExistingCertificateOnlyUser();
 
@@ -107,6 +128,7 @@ class DBUserToUserROConverterTest {
 
     private void givenAnExistingUserHavingAPasswordThatHasJustBeenReset() {
         givenAnExistingUser("password", null, null);
+        source.getUserCredentials().get(0).setChangeRequired(true);
     }
 
     private void givenAnExistingUserHavingAPasswordThatChangedNoLongerThanThreeMonthsAgo() {

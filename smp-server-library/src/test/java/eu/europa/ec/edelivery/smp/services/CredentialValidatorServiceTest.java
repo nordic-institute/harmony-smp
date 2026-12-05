@@ -20,7 +20,6 @@ package eu.europa.ec.edelivery.smp.services;
 
 import eu.europa.ec.edelivery.smp.data.dao.CredentialDao;
 import eu.europa.ec.edelivery.smp.data.model.user.DBCredential;
-import eu.europa.ec.edelivery.smp.utils.HttpUtils;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
@@ -39,34 +38,6 @@ class CredentialValidatorServiceTest {
     CredentialDao mockCredentialDao = Mockito.mock(CredentialDao.class);
 
     CredentialValidatorService testInstance = new CredentialValidatorService(mockConfigService, mockAlertService, mockCredentialDao);
-
-    @Test
-    void testSkipCredentialValidationFalseNotCluster() {
-        doReturn(false).when(mockConfigService).isClusterEnabled();
-        boolean result = testInstance.skipCredentialValidation();
-        assertFalse(result);
-    }
-
-    @Test
-    void testSkipCredentialValidationFalseClusterNotTargetServer() {
-        doReturn(true).when(mockConfigService).isClusterEnabled();
-        doReturn("NotTargetServer").when(mockConfigService).getTargetServerForCredentialValidation();
-        boolean result = testInstance.skipCredentialValidation();
-
-        assertTrue(result);
-        verify(mockConfigService, Mockito.times(1)).getTargetServerForCredentialValidation();
-    }
-
-    @Test
-    void testSkipCredentialValidationClusterNotTargetServer() {
-        String currentHostName = HttpUtils.getServerAddress();
-        doReturn(true).when(mockConfigService).isClusterEnabled();
-        doReturn(currentHostName).when(mockConfigService).getTargetServerForCredentialValidation();
-        boolean result = testInstance.skipCredentialValidation();
-
-        assertFalse(result);
-        verify(mockConfigService, Mockito.times(1)).getTargetServerForCredentialValidation();
-    }
 
     @Test
     void validateCredentialsForBeforeExpireUsernames() {

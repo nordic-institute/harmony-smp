@@ -38,6 +38,11 @@ import java.util.Objects;
 @NamedQuery(name = "DBConfiguration.maxUpdateDate",
         query = "SELECT max(config.lastUpdatedOn) from DBConfiguration config"
 )
+// names only: the boot reports the stored rows the deployment masks and the console offers a reset
+// only where a row exists, neither of which needs the values
+@NamedQuery(name = "DBConfiguration.getAllPropertyNames",
+        query = "SELECT config.property from DBConfiguration config"
+)
 @NamedQuery(name = "DBConfiguration.getPendingProperties",
         query = "SELECT config from DBConfiguration config where config.lastUpdatedOn > :updateDate"
 )

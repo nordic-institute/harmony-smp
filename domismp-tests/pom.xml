@@ -17,7 +17,7 @@
     <parent>
         <groupId>org.niis</groupId>
         <artifactId>harmonysmp-modules</artifactId>
-        <version>2.3.0-SNAPSHOT</version>
+        <version>3.0.0-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>harmonysmp-tests</artifactId>
@@ -25,7 +25,6 @@
     <packaging>pom</packaging>
     <description>The sub-modules contains SMP artefacts/plans for integration/end-to-end testing.</description>
     <modules>
-        <module>domismp-docker</module>
         <!-- module>domismp-tests-api</module>
         <module>harmonysmp-tests-ui</module -->
     </modules>

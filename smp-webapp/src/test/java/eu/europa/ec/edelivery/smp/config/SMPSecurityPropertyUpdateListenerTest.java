@@ -22,7 +22,6 @@ import eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum;
 import eu.europa.ec.edelivery.smp.config.properties.SMPSecurityPropertyUpdateListener;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
-import org.springframework.web.server.adapter.ForwardedHeaderTransformer;
 
 import java.util.HashMap;
 import java.util.List;
@@ -36,8 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class SMPSecurityPropertyUpdateListenerTest {
 
     WSSecurityConfig wsSecurityConfig = Mockito.mock(WSSecurityConfig.class);
-    ForwardedHeaderTransformer forwardedHeaderTransformer = Mockito.mock(ForwardedHeaderTransformer.class);
-    SMPSecurityPropertyUpdateListener testInstance = new SMPSecurityPropertyUpdateListener(wsSecurityConfig, forwardedHeaderTransformer);
+    SMPSecurityPropertyUpdateListener testInstance = new SMPSecurityPropertyUpdateListener(wsSecurityConfig);
 
     @Test
     void testPropertiesUpdateClientCertTrue() {
@@ -46,7 +44,6 @@ class SMPSecurityPropertyUpdateListenerTest {
         testInstance.updateProperties(prop);
         Mockito.verify(wsSecurityConfig, Mockito.times(1)).setExternalTlsAuthenticationWithClientCertHeaderEnabled(true);
         Mockito.verify(wsSecurityConfig, Mockito.times(0)).setExternalTlsAuthenticationWithX509CertificateHeaderEnabled(false);
-        Mockito.verify(forwardedHeaderTransformer, Mockito.times(0)).setRemoveOnly(false);
     }
 
     @Test
@@ -56,17 +53,6 @@ class SMPSecurityPropertyUpdateListenerTest {
         testInstance.updateProperties(prop);
         Mockito.verify(wsSecurityConfig, Mockito.times(0)).setExternalTlsAuthenticationWithClientCertHeaderEnabled(false);
         Mockito.verify(wsSecurityConfig, Mockito.times(1)).setExternalTlsAuthenticationWithX509CertificateHeaderEnabled(true);
-        Mockito.verify(forwardedHeaderTransformer, Mockito.times(0)).setRemoveOnly(false);
-    }
-
-    @Test
-    void testPropertiesUpdateForwardedHeadersTrue() {
-        Map<SMPPropertyEnum, Object> prop = new HashMap();
-        prop.put(HTTP_FORWARDED_HEADERS_ENABLED, FALSE);
-        testInstance.updateProperties(prop);
-        Mockito.verify(wsSecurityConfig, Mockito.times(0)).setExternalTlsAuthenticationWithClientCertHeaderEnabled(false);
-        Mockito.verify(wsSecurityConfig, Mockito.times(0)).setExternalTlsAuthenticationWithX509CertificateHeaderEnabled(false);
-        Mockito.verify(forwardedHeaderTransformer, Mockito.times(1)).setRemoveOnly(TRUE);
     }
 
     @Test
@@ -74,26 +60,23 @@ class SMPSecurityPropertyUpdateListenerTest {
         Map<SMPPropertyEnum, Object> prop = new HashMap();
         prop.put(EXTERNAL_TLS_AUTHENTICATION_CLIENT_CERT_HEADER_ENABLED, FALSE);
         prop.put(EXTERNAL_TLS_AUTHENTICATION_CERTIFICATE_HEADER_ENABLED, FALSE);
-        prop.put(HTTP_FORWARDED_HEADERS_ENABLED, FALSE);
         testInstance.updateProperties(prop);
         Mockito.verify(wsSecurityConfig, Mockito.times(1)).setExternalTlsAuthenticationWithClientCertHeaderEnabled(false);
         Mockito.verify(wsSecurityConfig, Mockito.times(1)).setExternalTlsAuthenticationWithX509CertificateHeaderEnabled(false);
-        Mockito.verify(forwardedHeaderTransformer, Mockito.times(1)).setRemoveOnly(true);
     }
 
     @Test
     void testHandledProperties() {
         Map<SMPPropertyEnum, Object> prop = new HashMap();
         List<SMPPropertyEnum> result = testInstance.handledProperties();
-        assertEquals(3, result.size());
+        assertEquals(2, result.size());
         assertTrue(result.contains(EXTERNAL_TLS_AUTHENTICATION_CLIENT_CERT_HEADER_ENABLED));
         assertTrue(result.contains(EXTERNAL_TLS_AUTHENTICATION_CERTIFICATE_HEADER_ENABLED));
-        assertTrue(result.contains(HTTP_FORWARDED_HEADERS_ENABLED));
     }
 
     @Test
     void testHandleProperty() {
-        boolean resultTrue = testInstance.handlesProperty(HTTP_FORWARDED_HEADERS_ENABLED);
+        boolean resultTrue = testInstance.handlesProperty(EXTERNAL_TLS_AUTHENTICATION_CLIENT_CERT_HEADER_ENABLED);
         assertTrue(resultTrue);
         boolean resultFalse = testInstance.handlesProperty(HTTP_PROXY_HOST);
         assertFalse(resultFalse);

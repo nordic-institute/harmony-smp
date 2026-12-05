@@ -1,4 +1,4 @@
--- This is [CREATE] database script for DomiSML version: [2.3.0-SNAPSHOT].
+-- This is [CREATE] database script for DomiSML version: [3.0.0-SNAPSHOT].
 -- This file was generated using hibernate version [6.6.38.Final] with dialect [org.hibernate.dialect.OracleDialect].
 -- For more information, refer to the Hibernate dialect documentation.
 
@@ -204,6 +204,7 @@
         LAST_UPDATED_ON timestamp(6) with time zone not null,
         CREDENTIAL_ACTIVE number(1,0) not null check (CREDENTIAL_ACTIVE in (0,1)),
         ACTIVE_FROM timestamp(6) with time zone,
+        CHANGE_REQUIRED number(1,0) default 0 not null check (CHANGE_REQUIRED in (0,1)),
         CHANGED_ON timestamp(6) with time zone,
         CREDENTIAL_TARGET varchar2(255 char) not null check (CREDENTIAL_TARGET in ('UI','REST_API')),
         CREDENTIAL_TYPE varchar2(255 char) not null check (CREDENTIAL_TYPE in ('USERNAME_PASSWORD','ACCESS_TOKEN','CERTIFICATE','CAS')),
@@ -274,6 +275,7 @@
         LAST_UPDATED_ON timestamp(6) with time zone,
         CREDENTIAL_ACTIVE number(1,0) check (CREDENTIAL_ACTIVE in (0,1)),
         ACTIVE_FROM timestamp(6) with time zone,
+        CHANGE_REQUIRED number(1,0) check (CHANGE_REQUIRED in (0,1)),
         CHANGED_ON timestamp(6) with time zone,
         CREDENTIAL_TARGET varchar2(255 char) check (CREDENTIAL_TARGET in ('UI','REST_API')),
         CREDENTIAL_TYPE varchar2(255 char) check (CREDENTIAL_TYPE in ('USERNAME_PASSWORD','ACCESS_TOKEN','CERTIFICATE','CAS')),
@@ -325,7 +327,7 @@
         ID number(19,0) not null,
         CREATED_ON timestamp(6) with time zone not null,
         LAST_UPDATED_ON timestamp(6) with time zone not null,
-        CERTIFICATE_ID varchar2(1024 char) unique,
+        CERTIFICATE_ID varchar2(1024 char),
         ISSUER varchar2(1024 char),
         PEM_ENCODED_CERT clob,
         SERIALNUMBER varchar2(128 char),
@@ -927,7 +929,7 @@
         ID number(19,0) not null,
         CREATED_ON timestamp(6) with time zone not null,
         LAST_UPDATED_ON timestamp(6) with time zone not null,
-        IDENTIFIER_SCHEME varchar2(500 char),
+        IDENTIFIER_SCHEME varchar2(256 char),
         IDENTIFIER_VALUE varchar2(500 char) not null,
         FK_DOCUMENT_ID number(19,0),
         FK_RESOURCE_ID number(19,0) not null,
@@ -945,7 +947,7 @@
         REVTYPE number(3,0),
         CREATED_ON timestamp(6) with time zone,
         LAST_UPDATED_ON timestamp(6) with time zone,
-        IDENTIFIER_SCHEME varchar2(500 char),
+        IDENTIFIER_SCHEME varchar2(256 char),
         IDENTIFIER_VALUE varchar2(500 char),
         FK_DOCUMENT_ID number(19,0),
         FK_RESOURCE_ID number(19,0),

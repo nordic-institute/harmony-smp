@@ -150,19 +150,15 @@ class CRLVerifierServiceTest {
 
     @ParameterizedTest
     @CsvSource({
-            "param1, true",
-            "param1|param2, true",
-            ", false",
-            "'', false",
-            "' |test', false",
-            "test| |test, false",
+            "user, password, true",
+            "user, '   ', true",
+            "user, , false",
+            "user, '', false",
+            "' ', password, false",
+            ", password, false",
     })
-    void testIsValidParameter(String values, boolean expectedResult) {
-        //given
-        String[] parameters = StringUtils.split(values, '|');
-        //when
-        boolean result = testInstance.isValidParameter(parameters);
-        //then
+    void testIsValidParameter(String user, String password, boolean expectedResult) {
+        boolean result = testInstance.isValidParameter(user, password);
         assertEquals(expectedResult, result);
     }
 

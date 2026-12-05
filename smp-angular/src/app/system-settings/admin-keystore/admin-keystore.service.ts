@@ -1,7 +1,7 @@
 import {Injectable} from '@angular/core';
 import {Observable, Subject} from 'rxjs';
 
-import {HttpClient, HttpHeaders} from '@angular/common/http';
+import {HttpClient} from '@angular/common/http';
 import {SmpConstants} from "../../smp.constants";
 import {SecurityService} from "../../security/security.service";
 import {User} from "../../security/user.model";
@@ -34,22 +34,19 @@ export class AdminKeystoreService {
   }
 
 
+  /**
+   * Uploads the store and the password that opens it as one multipart request. The browser sets the
+   * boundary itself, so no content type is set here: any value would be sent without one.
+   */
   uploadKeystore(selectedFile, keystoreType, password): Observable<KeystoreResult> {
-
-    // upload file as binary file
-    const headers = new HttpHeaders()
-      .set("Content-Type", "application/octet-stream");
-
-    // encode password
-    let passwordEncoded = encodeURIComponent(password);
+    const upload = new FormData();
+    upload.append("file", selectedFile);
+    upload.append("password", password);
 
     let currentUser: User = this.securityService.getCurrentUser();
     return this.http.post<KeystoreResult>(SmpConstants.REST_INTERNAL_KEYSTORE_UPLOAD
       .replace(SmpConstants.PATH_PARAM_ENC_USER_ID, currentUser.userId)
-      .replace(SmpConstants.PATH_PARAM_KEYSTORE_TYPE, keystoreType)
-      .replace(SmpConstants.PATH_PARAM_KEYSTORE_PWD, passwordEncoded), selectedFile, {
-      headers
-    });
+      .replace(SmpConstants.PATH_PARAM_KEYSTORE_TYPE, keystoreType), upload);
   }
 
   deleteEntryFromKeystore(certificateAlias) {

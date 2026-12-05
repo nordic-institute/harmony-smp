@@ -19,6 +19,7 @@
 package eu.europa.ec.edelivery.smp.services.ui;
 
 import eu.europa.ec.edelivery.smp.config.ConversionTestConfig;
+import eu.europa.ec.edelivery.smp.data.dao.HarmonyTestInstallation;
 import eu.europa.ec.edelivery.smp.data.ui.CertificateRO;
 import eu.europa.ec.edelivery.smp.exceptions.SMPRuntimeException;
 import eu.europa.ec.edelivery.smp.services.AbstractServiceIntegrationTest;
@@ -73,7 +74,7 @@ public class UIKeystoreServiceTest extends AbstractServiceIntegrationTest {
         ReflectionTestUtils.setField(testInstance, "configurationService", configurationService);
 
         // set keystore properties
-        File keystoreFile = new File(targetDirectory.toFile(), "smp-keystore.jks");
+        File keystoreFile = new File(HarmonyTestInstallation.SECURITY_FOLDER.toFile(), "smp-keystore.jks");
         Mockito.doReturn(keystoreFile).when(configurationService).getKeystoreFile();
         Mockito.doReturn("test123").when(configurationService).getKeystoreCredentialToken();
         testInstance.refreshData();
@@ -283,6 +284,13 @@ public class UIKeystoreServiceTest extends AbstractServiceIntegrationTest {
 
         expiredCertificateAliases = testInstance.getAboutToExpireCertificateAliases(daysOfValidityLeft + 1);
         assertTrue(expiredCertificateAliases.containsKey(S_ALIAS));
+
+        CertificateRO expired = new CertificateRO();
+        expired.setAlias("expired");
+        expired.setValidTo(OffsetDateTime.now(ZoneOffset.UTC).minusDays(1));
+        UIKeystoreService selector = Mockito.spy(testInstance);
+        Mockito.doReturn(List.of(expired)).when(selector).getKeystoreEntriesList();
+        assertTrue(selector.getAboutToExpireCertificateAliases(10).isEmpty());
     }
 
     @Test
@@ -291,7 +299,7 @@ public class UIKeystoreServiceTest extends AbstractServiceIntegrationTest {
 
         expiredCertificateAliases.forEach((certificateAlias, expirationDate) -> {
             OffsetDateTime expected = testInstance.getCert(certificateAlias).getNotAfter().toInstant().atOffset(ZoneOffset.UTC);
-            assertTrue(expected.isAfter(OffsetDateTime.now(ZoneOffset.UTC)));
+            assertTrue(expected.isBefore(OffsetDateTime.now(ZoneOffset.UTC)));
             assertEquals(expected, expirationDate);
         });
     }

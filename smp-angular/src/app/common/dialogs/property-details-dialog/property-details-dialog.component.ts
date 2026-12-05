@@ -19,7 +19,12 @@ import {
   HttpErrorHandlerService
 } from "../../error/http-error-handler.service";
 import {
-  PropertyRo
+  custodyConflictOf,
+  CUSTODY_MESSAGE_KEY,
+  lockConflictOf,
+  lockMessageKey,
+  PropertyRo,
+  refusalMessageKey
 } from "../../../system-settings/admin-properties/property-ro.model";
 import {
   PropertyValidationRo
@@ -38,6 +43,9 @@ export class PropertyDetailsDialogComponent implements OnInit {
 
   editMode: boolean;
   formTitle = "";
+  lockMessage = "";
+  editRefusalMessage = "";
+  resetRefusalMessage = "";
   current: PropertyRo & { confirmation?: string, systemDefault?: boolean };
   propertyForm: UntypedFormGroup;
   disabled: true;
@@ -92,6 +100,24 @@ export class PropertyDetailsDialogComponent implements OnInit {
 
     this.propertyForm.controls['errorMessage'].setValue('');
     this.updateValueState();
+
+    if (this.isEditRefused) {
+      this.propertyForm.controls['value'].disable();
+    }
+  }
+
+  get isLocked(): boolean {
+    return !!this.current?.locked;
+  }
+
+  /** The server refuses an edit of this property, for a lock or for custody: the value stays read-only. */
+  get isEditRefused(): boolean {
+    return !!this.current?.editRefusedReason;
+  }
+
+  /** The sentence the operator reads for a lock, composed from the channel and the variable behind it. */
+  private lockSentence(channel?: string, variable?: string, editRefusedReason?: string): Promise<string> {
+    return lastValueFrom(this.translateService.get(lockMessageKey(channel, editRefusedReason), {variable}));
   }
 
   async updateFormTitle() {
@@ -100,8 +126,23 @@ export class PropertyDetailsDialogComponent implements OnInit {
       : await lastValueFrom(this.translateService.get("property.details.dialog.title.new.mode", {type: this.capitalize(this.propertyType)}));
   }
 
-  ngOnInit() {
-
+  async ngOnInit() {
+    if (this.isLocked) {
+      this.lockMessage = await this.lockSentence(this.current.lockedByChannel, this.current.lockedByVariable,
+        this.current.editRefusedReason);
+    }
+    if (this.isDomainProperty) {
+      return;
+    }
+    const editKey = refusalMessageKey('edit', this.current.editRefusedReason);
+    if (editKey) {
+      this.editRefusalMessage = await lastValueFrom(this.translateService.get(editKey));
+    }
+    // a closed edit door already says the property is not the console's to change
+    const resetKey = this.isEditRefused ? null : refusalMessageKey('reset', this.current.resetRefusedReason);
+    if (resetKey) {
+      this.resetRefusalMessage = await lastValueFrom(this.translateService.get(resetKey));
+    }
   }
 
   /**
@@ -145,6 +186,45 @@ export class PropertyDetailsDialogComponent implements OnInit {
       }
       this.alertService.error(await lastValueFrom(this.translateService.get("property.details.dialog.error.validation")), err)
       console.log("Error occurred on Validation the property: " + err);
+    }
+  }
+
+  /** Resetting is offered for a system property whose reset door the server reports open. */
+  get canReset(): boolean {
+    return this.editMode && !this.isDomainProperty && !this.current.resetRefusedReason;
+  }
+
+  /**
+   * Resets the property to its default: deletes the store row on the server so the property falls back
+   * through the configuration sources below the console. The dialog closes asking the table to reload,
+   * so the re-resolved value and the new reset state arrive from the server.
+   */
+  async resetProperty() {
+    this.showSpinner = true;
+    try {
+      await firstValueFrom(this.http.delete(
+        SmpConstants.REST_INTERNAL_PROPERTY_MANAGE + '/' + this.current.property));
+      this.showSpinner = false;
+      this.alertService.success(await lastValueFrom(
+        this.translateService.get("property.details.dialog.reset.success", {property: this.current.property})));
+      this.dialogRef.close({reloadRequired: true});
+    } catch (err) {
+      this.showSpinner = false;
+      if (this.httpErrorHandlerService.logoutOnInvalidSessionError(err)) {
+        this.closeDialog();
+        return;
+      }
+      const conflict = lockConflictOf(err);
+      if (conflict) {
+        this.alertService.error(await this.lockSentence(conflict.lockedByChannel, conflict.lockedByVariable));
+        return;
+      }
+      if (custodyConflictOf(err)) {
+        this.alertService.error(await lastValueFrom(this.translateService.get(CUSTODY_MESSAGE_KEY)));
+        return;
+      }
+      this.alertService.error(await lastValueFrom(
+        this.translateService.get("property.details.dialog.reset.error")), err);
     }
   }
 
