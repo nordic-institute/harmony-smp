@@ -241,10 +241,6 @@ public class ConfigurationService {
         return value == null || value;
     }
 
-    public String getTargetServerForCredentialValidation() {
-        return configurationDAO.getPropertyValue(SMP_ALERT_CREDENTIALS_SERVER);
-    }
-
     public URL getDomainSMLIntegrationSMPLogicalAddress(DBDomain domain) {
         return getDomainConfigurationValue(domain, SMPDomainPropertyEnum.SML_LOGICAL_ADDRESS);
     }
