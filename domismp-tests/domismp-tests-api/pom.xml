@@ -12,8 +12,11 @@
         <url>http://localhost:8080/smp</url>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
+        <soapui.projectFile>SMP4.0-Generic-soapui-project.xml</soapui.projectFile>
+        <soapui.testSuite>PASSING_AUTO_BAMBOO</soapui.testSuite>
+
         <!-- the soap ui specific dependencies -->
-        <plugin.soapui-maven-plugin.version>5.8.0</plugin.soapui-maven-plugin.version>
+        <plugin.soapui-maven-plugin.version>5.9.1</plugin.soapui-maven-plugin.version>
         <plugin.maven-compiler-plugin.version>3.14.0</plugin.maven-compiler-plugin.version>
         <plugin.dependency-check-maven.version>12.1.1</plugin.dependency-check-maven.version>
 
@@ -73,6 +76,15 @@
             <groupId>com.smartbear.soapui</groupId>
             <artifactId>soapui</artifactId>
             <version>${plugin.soapui-maven-plugin.version}</version>
+            <exclusions>
+                <!-- JavaFX is only needed for SoapUI GUI, not for headless test execution. -->
+                <!-- This prunes the compile classpath only. The SoapUI plugin brings its own copy
+                     of the same artifact, which no exclusion declared here can reach. -->
+                <exclusion>
+                    <groupId>org.openjfx</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
     </dependencies>
@@ -135,7 +147,7 @@
                         <groupId>com.smartbear.soapui</groupId>
                         <artifactId>soapui-maven-plugin</artifactId>
                         <configuration>
-                            <outputFolder>${project.build.directory}/soapui-reports/</outputFolder>
+                            <outputFolder>${project.build.directory}/surefire-reports</outputFolder>
                             <junitReport>true</junitReport>
                             <printReport>true</printReport>
                             <settingsFile>${basedir}/soapui/soapui-settings.xml</settingsFile>
@@ -153,9 +165,9 @@
                                     <value>localhost|127.*|[::1]</value>
                                 </property>
                             </soapuiProperties>
-                            <testFailIgnore>true</testFailIgnore>
-                            <projectFile>${basedir}/soapui/SMP4.0-Generic-soapui-project.xml</projectFile>
-                            <testSuite>PASSING_AUTO_BAMBOO</testSuite>
+                            <testFailIgnore>false</testFailIgnore>
+                            <projectFile>${basedir}/soapui/${soapui.projectFile}</projectFile>
+                            <testSuite>${soapui.testSuite}</testSuite>
                             <!--If you want to execute single test case -->
                             <!-- testCase>SMP001-Create ServiceGroup-Basic Flow-Admin Service Group specified</testCase -->
                             <!-- testCase>SMP063-EDELIVERY-364 slash encoding-Tomcat</testCase -->
@@ -208,6 +220,53 @@ This lib must be added because non-pro maven version can not take groovy scripts
                         </executions>
                     </plugin>
 
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>harmony-soapui-runner-properties</id>
+            <activation>
+                <property>
+                    <name>harmony.soapui.runner</name>
+                    <value>true</value>
+                </property>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>com.smartbear.soapui</groupId>
+                        <artifactId>soapui-maven-plugin</artifactId>
+                        <configuration combine.self="override">
+                            <outputFolder>${project.build.directory}/surefire-reports</outputFolder>
+                            <junitReport>true</junitReport>
+                            <printReport>true</printReport>
+                            <settingsFile>${basedir}/soapui/soapui-settings.xml</settingsFile>
+                            <soapuiProperties>
+                                <property>
+                                    <name>soapui.scripting.library</name>
+                                    <value>${basedir}/src/main/java</value>
+                                </property>
+                                <property>
+                                    <name>soapui.logroot</name>
+                                    <value>${project.build.directory}/soapui/logs/</value>
+                                </property>
+                                <property>
+                                    <name>http.nonProxyHosts</name>
+                                    <value>localhost|127.*|[::1]</value>
+                                </property>
+                            </soapuiProperties>
+                            <testFailIgnore>false</testFailIgnore>
+                            <projectFile>${basedir}/soapui/${soapui.projectFile}</projectFile>
+                            <testSuite>${soapui.testSuite}</testSuite>
+                            <projectProperties>
+                                <value>url=${url}</value>
+                                <value>adminSmp1Test=${env.SOAPUI_ADMIN_1_TOKEN_NAME}</value>
+                                <value>adminSmp1TestPassword=${env.SOAPUI_ADMIN_1_TOKEN_VALUE}</value>
+                                <value>adminSmp2Test=${env.SOAPUI_ADMIN_2_TOKEN_NAME}</value>
+                                <value>adminSmp2TestPassword=${env.SOAPUI_ADMIN_2_TOKEN_VALUE}</value>
+                            </projectProperties>
+                        </configuration>
+                    </plugin>
                 </plugins>
             </build>
         </profile>
