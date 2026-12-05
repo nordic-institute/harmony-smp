@@ -35,6 +35,7 @@ import eu.europa.ec.edelivery.smp.data.ui.enums.EntityROStatus;
 import eu.europa.ec.edelivery.smp.exceptions.*;
 import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
+import eu.europa.ec.edelivery.smp.security.HarmonyPasswordPolicy;
 import eu.europa.ec.edelivery.smp.services.ConfigurationService;
 import eu.europa.ec.edelivery.smp.services.CredentialService;
 import eu.europa.ec.edelivery.smp.services.CredentialsAlertService;
@@ -55,7 +56,6 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static eu.europa.ec.edelivery.smp.data.enums.ApplicationRoleType.SYSTEM_ADMIN;
@@ -208,8 +208,8 @@ public class UIUserService extends UIServiceBase<DBUser, UserRO> {
     @Transactional
     public DBUser updateUserPassword(Long authorizedUserId, Long userToUpdateId, String authorizationPassword, String newPassword, boolean validateCurrentPassword) {
 
-        Pattern pattern = configurationService.getPasswordPolicyRexExp();
-        if (pattern != null && !pattern.matcher(newPassword).matches()) {
+        HarmonyPasswordPolicy policy = new HarmonyPasswordPolicy(configurationService.getPasswordPolicyRexExp());
+        if (policy.violation(newPassword).isPresent()) {
             throw new SMPRuntimeException(ErrorMessageType.INVALID_REQUEST_USER_PASSWORD_CHANGE)
                     .addParam(ErrorMessageArgument.ERROR, configurationService.getPasswordPolicyValidationMessage());
         }
@@ -237,7 +237,7 @@ public class UIUserService extends UIServiceBase<DBUser, UserRO> {
 
     /**
      * Method creates/updates the Username/passwords credentials for the user with given userId. In case the
-     * flag adminUpdate is set to true - the ExpireOn date is not set. The method must be called inside active
+     * flag adminUpdate is set to true, the credential requires a password change. The method must be called inside active
      * transactions.
      *
      * @param userID      to change/create username-password credentials
@@ -265,8 +265,9 @@ public class UIUserService extends UIServiceBase<DBUser, UserRO> {
         OffsetDateTime currentTime = OffsetDateTime.now();
         dbCredential.setChangedOn(currentTime);
         dbCredential.setActiveFrom(currentTime);
-        dbCredential.setExpireOn(adminUpdate ? null :
-                currentTime.plusDays(configurationService.getPasswordPolicyValidDays()));
+        int validDays = configurationService.getPasswordPolicyValidDays();
+        dbCredential.setExpireOn(validDays == 0 ? null : currentTime.plusDays(validDays));
+        dbCredential.setChangeRequired(adminUpdate);
         // clear reset token if exists
         dbCredential.setResetToken(null);
         dbCredential.setResetExpireOn(null);

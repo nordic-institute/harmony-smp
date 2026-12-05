@@ -26,6 +26,7 @@ import eu.europa.ec.edelivery.smp.data.model.CommonColumnsLengths;
 import eu.europa.ec.edelivery.smp.data.model.DBUserDeleteValidationMapping;
 import org.hibernate.annotations.GenericGenerator;
 import org.hibernate.envers.Audited;
+import org.hibernate.annotations.ColumnDefault;
 
 import jakarta.persistence.*;
 import java.time.OffsetDateTime;
@@ -128,6 +129,11 @@ public class DBCredential extends BaseEntity {
     @Column(name = "EXPIRE_ON")
     @ColumnDescription(comment = "Date when password will expire")
     private OffsetDateTime expireOn;
+
+    @Column(name = "CHANGE_REQUIRED", nullable = false)
+    @ColumnDefault("0")
+    private boolean changeRequired;
+
     // Column is just for database backward compatibility to allow 5.1 and 5.2 versions to workon same database during upgrade
     // not used anymore since 5.2 where it was  replaced by periodical alert
     @Column(name = "LAST_ALERT_ON")
@@ -231,6 +237,14 @@ public class DBCredential extends BaseEntity {
 
     public void setExpireOn(OffsetDateTime expireOn) {
         this.expireOn = expireOn;
+    }
+
+    public boolean isChangeRequired() {
+        return changeRequired;
+    }
+
+    public void setChangeRequired(boolean changeRequired) {
+        this.changeRequired = changeRequired;
     }
 
     public OffsetDateTime getExpireAlertOn() {

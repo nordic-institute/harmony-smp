@@ -96,7 +96,7 @@ public class DBCredentialToCredentialROConverter implements Converter<DBCredenti
     }
 
     private boolean isCredentialExpired(DBCredential source) {
-        return (source.getExpireOn() == null
-                || OffsetDateTime.now().isAfter(source.getExpireOn()));
+        return source.isChangeRequired() || (source.getExpireOn() != null
+                && OffsetDateTime.now().isAfter(source.getExpireOn()));
     }
 }
