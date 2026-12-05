@@ -25,6 +25,7 @@ import eu.europa.ec.edelivery.smp.exceptions.ErrorMessageType;
 import eu.europa.ec.edelivery.smp.exceptions.SMPRuntimeException;
 import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
+import eu.europa.ec.edelivery.smp.security.material.HarmonyStoreFile;
 import eu.europa.ec.edelivery.smp.services.ConfigurationService;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -35,7 +36,6 @@ import javax.net.ssl.KeyManager;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.X509KeyManager;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -370,19 +370,15 @@ public class UIKeystoreService extends BasicKeystoreService {
     }
 
     /**
-     * Store keystore
+     * Stores the keystore so a reader always sees either the previous file or the complete new one.
+     * A destination a rename cannot replace, a single file the operator mounted or a read-only
+     * delivery, refuses the change instead of being written in place.
      *
      * @param keyStore to store
-     * @throws IOException              if the keystore can not be persisted
-     * @throws CertificateException     if keystore cannot be stored
-     * @throws NoSuchAlgorithmException if keystore type algorithm is not supported
-     * @throws KeyStoreException        if keystore cannot be stored
      */
-    private void storeKeystore(KeyStore keyStore) throws IOException, CertificateException, NoSuchAlgorithmException, KeyStoreException {
+    private void storeKeystore(KeyStore keyStore) {
         File keystoreFilePath = configurationService.getKeystoreFile();
         String keystoreSecToken = configurationService.getKeystoreCredentialToken();
-        try (FileOutputStream fos = new FileOutputStream(keystoreFilePath)) {
-            keyStore.store(fos, keystoreSecToken.toCharArray());
-        }
+        HarmonyStoreFile.save(keystoreFilePath.toPath(), "keystore", keyStore, keystoreSecToken);
     }
 }

@@ -24,6 +24,7 @@ import eu.europa.ec.edelivery.smp.data.dao.UserDao;
 import eu.europa.ec.edelivery.smp.data.model.user.DBUser;
 import eu.europa.ec.edelivery.smp.data.ui.CertificateRO;
 import eu.europa.ec.edelivery.smp.exceptions.*;
+import eu.europa.ec.edelivery.smp.security.material.HarmonyStoreFile;
 import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
 import eu.europa.ec.edelivery.smp.services.CRLVerifierService;
@@ -484,7 +485,6 @@ public class UITruststoreService extends BasicKeystoreService {
      * @throws CertificateException  - Certificate error
      */
     public X509Certificate deleteCertificate(String alias) throws NoSuchAlgorithmException, KeyStoreException, IOException, CertificateException {
-
         KeyStore truststore = loadTruststore(getTruststoreFile());
         if (truststore == null) {
             throw new SMPRuntimeException(ErrorMessageType.CONFIGURATION_TRUSTSTORE_INVALID);
@@ -617,20 +617,16 @@ public class UITruststoreService extends BasicKeystoreService {
 
 
     /**
-     * Store keystore
+     * Stores the truststore so a reader always sees either the previous file or the complete new
+     * one. A destination a rename cannot replace, a single file the operator mounted or a read-only
+     * delivery, refuses the change instead of being written in place.
      *
      * @param keyStore to store
-     * @throws IOException - if keystore can not be stored due to IO error
-     * @throws CertificateException - if keystore can not be stored due to certificate error
-     * @throws NoSuchAlgorithmException - if keystore can not be stored due to invalid/unsupported  algorithm
-     * @throws KeyStoreException - if keystore can not be stored due to keystore error
      */
-    private void storeTruststore(KeyStore keyStore) throws IOException, CertificateException, NoSuchAlgorithmException, KeyStoreException {
-        File keystoreFilePath = getTruststoreFile();
+    private void storeTruststore(KeyStore keyStore) {
+        File truststoreFilePath = getTruststoreFile();
         String token = configurationService.getTruststoreCredentialToken();
-        try (FileOutputStream fos = new FileOutputStream(keystoreFilePath)) {
-            keyStore.store(fos, token.toCharArray());
-        }
+        HarmonyStoreFile.save(truststoreFilePath.toPath(), "truststore", keyStore, token);
     }
 
     public List<CertificateRO> getCertificateROEntriesList() {
