@@ -6,7 +6,10 @@
 
 # Harmony eDelivery Access - Service Metadata Publisher (SMP)
 
-![Harmony eDelivery Access logo](harmony-logo.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/harmony-smp-logo-dark.png">
+  <img alt="Harmony eDelivery Access - Service Metadata Publisher (SMP) logo" src=".github/assets/harmony-smp-logo.png">
+</picture>
 
 ## About the Repository
 
