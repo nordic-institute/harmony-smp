@@ -325,7 +325,7 @@
         ID number(19,0) not null,
         CREATED_ON timestamp(6) with time zone not null,
         LAST_UPDATED_ON timestamp(6) with time zone not null,
-        CERTIFICATE_ID varchar2(1024 char) unique,
+        CERTIFICATE_ID varchar2(1024 char),
         ISSUER varchar2(1024 char),
         PEM_ENCODED_CERT clob,
         SERIALNUMBER varchar2(128 char),

@@ -702,9 +702,6 @@
     alter table SMP_CREDENTIAL 
        add constraint SMP_CRD_USER_NAME_TYPE_IDX unique (CREDENTIAL_NAME, CREDENTIAL_TYPE, CREDENTIAL_TARGET);
 
-    alter table SMP_DOCUMENT_CERTIFICATE 
-       add constraint UK7gl0tu846ixaiplii4tku1cqc unique (CERTIFICATE_ID);
-
     alter table SMP_DOCUMENT_PROPERTY 
        add constraint SMP_DOC_PROP_IDX unique (FK_DOCUMENT_ID, PROPERTY_NAME);
 
