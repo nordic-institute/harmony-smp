@@ -230,7 +230,7 @@ public class UIKeystoreService extends BasicKeystoreService {
     public Map<String, OffsetDateTime> getAboutToExpireCertificateAliases(int days) {
         return getKeystoreEntriesList()
                 .stream()
-                .filter(certificateRO -> certificateRO.expiringInDays(days))
+                .filter(certificateRO -> !certificateRO.isExpired() && certificateRO.expiringInDays(days))
                 .collect(toMap(CertificateRO::getAlias, CertificateRO::getValidTo));
     }
 
