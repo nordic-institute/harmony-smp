@@ -170,11 +170,6 @@
                 <artifactId>maven-war-plugin</artifactId>
                 <configuration>
                     <warName>${project.artifactId}</warName>
-                    <archive>
-                        <manifestEntries>
-                            <WebLogic-Application-Version>v${project.version}</WebLogic-Application-Version>
-                        </manifestEntries>
-                    </archive>
                 </configuration>
             </plugin>
             <plugin>

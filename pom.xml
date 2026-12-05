@@ -1134,14 +1134,5 @@ See the Licence for the specific language governing permissions and limitations 
                 </plugins>
             </build>
         </profile>
-        <profile>
-            <id>deploy-wls</id>
-            <activation>
-                <activeByDefault>false</activeByDefault>
-            </activation>
-            <modules>
-                <module>smp-wls-deploy</module>
-            </modules>
-        </profile>
     </profiles>
 </project>
