@@ -22,6 +22,8 @@ package eu.europa.ec.edelivery.smp.data.dao;
 import eu.europa.ec.edelivery.security.utils.SecurityUtils;
 import eu.europa.ec.edelivery.smp.config.PropertyUpdateListener;
 import eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum;
+import eu.europa.ec.edelivery.smp.config.env.HarmonyProvenance;
+import eu.europa.ec.edelivery.smp.config.init.HarmonyConfigBoot;
 import eu.europa.ec.edelivery.smp.data.model.DBConfiguration;
 import eu.europa.ec.edelivery.smp.exceptions.ErrorCode;
 import eu.europa.ec.edelivery.smp.exceptions.SMPRuntimeException;
@@ -33,8 +35,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.io.File;
 import java.io.IOException;
@@ -139,7 +141,7 @@ public class ConfigurationDAOImplTest extends AbstractBaseDao {
     void testUpdatePropertyInvalid() {
         //WHEN
         SMPRuntimeException result = assertThrows(SMPRuntimeException.class,
-                () -> configurationDao.setPropertyToDatabase(SMPPropertyEnum.HTTP_FORWARDED_HEADERS_ENABLED,
+                () -> configurationDao.setPropertyToDatabase(SMPPropertyEnum.OUTPUT_CONTEXT_PATH,
                         "ThisIsNotValidBoolean", null));
 
         //THEN
@@ -252,6 +254,25 @@ public class ConfigurationDAOImplTest extends AbstractBaseDao {
         assertEquals(pathNew, configurationDao.getCachedProperty(SMPPropertyEnum.UI_COOKIE_SESSION_IDLE_TIMEOUT_ADMIN));
         assertTrue(localDateTime.isBefore(configurationDao.getLastUpdate()));
         assertNotEquals(objValue, configurationDao.getPropertyValue(SMPPropertyEnum.UI_COOKIE_SESSION_IDLE_TIMEOUT_ADMIN));
+    }
+
+    @Test
+    void testRefreshDetectsADeletionWhenTheMaxTimestampDoesNotAdvance() {
+        // baseline is loaded in before(). Add a UI-owned row and reload so it is cached
+        configurationDao.setPropertyToDatabase(SMPPropertyEnum.HTTP_PROXY_USER, "tempUser", "temp");
+        configurationDao.reloadPropertiesFromDatabase();
+        assertEquals("tempUser", configurationDao.getCachedProperty(SMPPropertyEnum.HTTP_PROXY_USER));
+        OffsetDateTime watermarkAfterInsert = configurationDao.getLastUpdate();
+
+        // delete the newest row: max(lastUpdatedOn) over the survivors does not advance
+        configurationDao.deletePropertyFromDatabase(SMPPropertyEnum.HTTP_PROXY_USER);
+        assertFalse(configurationDao.getLastUpdate().isAfter(watermarkAfterInsert));
+
+        // a cron-style refresh must still see the deletion (the stored content changed) and reload
+        configurationDao.refreshProperties();
+
+        // the deleted row no longer shadows the property: it falls back through the ladder
+        assertNotEquals("tempUser", configurationDao.getCachedProperty(SMPPropertyEnum.HTTP_PROXY_USER));
     }
 
     @Test
@@ -413,7 +434,34 @@ public class ConfigurationDAOImplTest extends AbstractBaseDao {
     }
 
     @Test
-    @Transactional
+    void aPublishedEmptySecretMasksAStoredPasswordAndResolvesToNull() {
+        String variable = "HARMONY_PROXY_PASSWORD";
+        String property = HTTP_PROXY_PASSWORD.getProperty();
+        // the bootstrap publishes an empty secret as an empty carrier, which the adapter never wraps
+        Map<String, String> environment = Map.of(variable, "", "SMP_PROXY_PASSWORD", "");
+
+        updateOrCreatePropertyToDB(HTTP_PROXY_PASSWORD, "{DEC}{stored-proxy-password}");
+        configurationDao.reloadPropertiesFromDatabase();
+        assertEquals("stored-proxy-password", configurationDao.getPropertyValue(HTTP_PROXY_PASSWORD));
+
+        HarmonyConfigBoot boot = (HarmonyConfigBoot) ReflectionTestUtils.getField(configurationDao, "harmonyConfigBoot");
+        HarmonyProvenance previous = boot.provenance();
+        HarmonyProvenance emptyFeed = new HarmonyProvenance(
+                HarmonyProvenance.parseIndexes(Map.of(HarmonyProvenance.OPERATOR_INDEX, variable + ":" + property)),
+                environment);
+        try {
+            ReflectionTestUtils.setField(boot, "provenance", emptyFeed);
+            configurationDao.reloadPropertiesFromDatabase();
+            assertTrue(configurationDao.getOperatorProvenance(HTTP_PROXY_PASSWORD).isPresent());
+            assertEquals("", configurationDao.getCachedProperty(property, "absent-property-canary"));
+            assertNull(configurationDao.getPropertyValue(HTTP_PROXY_PASSWORD));
+        } finally {
+            ReflectionTestUtils.setField(boot, "provenance", previous);
+            configurationDao.reloadPropertiesFromDatabase();
+        }
+    }
+
+    @Test
     void testUpdateEncryptedValues() {
         // given
         String newTestPassword = UUID.randomUUID().toString();
@@ -500,6 +548,41 @@ public class ConfigurationDAOImplTest extends AbstractBaseDao {
         Mockito.verify(listener, Mockito.times(1)).updateProperties(argCaptor.capture());
         assertEquals(1, argCaptor.getValue().size());
         assertTrue(argCaptor.getValue().containsKey(SMP_ALERT_BATCH_SIZE));
+    }
+
+    /**
+     * A rebuild that publishes while the Vault listener is being updated cannot change what that
+     * update sees: the conditions of the Vault write and the values it carries come from the sample
+     * the fan-out started with. The listener's own callback publishes a configuration with Vault
+     * disabled and without the encrypted value, between the two updates.
+     */
+    @Test
+    void theVaultUpdateKeepsTheSampleItsFanOutStartedWith() {
+        configurationDao.contextRefreshedEvent();
+        ConfigurationDao published = AopTestUtils.getTargetObject(configurationDao);
+        Properties sample = new Properties();
+        sample.putAll(published.cachedProperties);
+        sample.setProperty(VAULT_ENABLED.getProperty(), "true");
+        sample.setProperty(VAULT_PERMISSION_WRITE_ENABLED.getProperty(), "true");
+        sample.setProperty(MAIL_SERVER_PASSWORD.getProperty(), "sample-ciphertext");
+        published.cachedProperties = sample;
+        VaultDao vaultListener = Mockito.mock(VaultDao.class);
+        Mockito.doReturn(Collections.emptyList()).when(vaultListener).handledProperties();
+        Mockito.doAnswer(invocation -> {
+            Properties later = new Properties();
+            later.setProperty(VAULT_ENABLED.getProperty(), "false");
+            published.cachedProperties = later;
+            return null;
+        }).when(vaultListener).updateProperties(Mockito.anyMap());
+        ArgumentCaptor<Map<SMPPropertyEnum, Object>> vaultUpdate = ArgumentCaptor.forClass(Map.class);
+        try {
+            configurationDao.updateListener("vault", vaultListener);
+
+            Mockito.verify(vaultListener).updateVaultOnMissingProperties(vaultUpdate.capture());
+            assertTrue(vaultUpdate.getValue().containsKey(MAIL_SERVER_PASSWORD));
+        } finally {
+            configurationDao.reloadPropertiesFromDatabase();
+        }
     }
 
     public void updateOrCreatePropertyToDB(SMPPropertyEnum propertyEnum, String value) {

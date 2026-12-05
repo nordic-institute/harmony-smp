@@ -23,6 +23,7 @@ import ch.qos.logback.classic.joran.JoranConfigurator;
 import ch.qos.logback.core.joran.spi.JoranException;
 import eu.europa.ec.edelivery.smp.config.enums.SMPEnvPropertyEnum;
 import eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum;
+import eu.europa.ec.edelivery.smp.config.env.HarmonyEnvironmentNames;
 import eu.europa.ec.edelivery.smp.config.init.DatabaseConnectionProperties;
 import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
@@ -197,10 +198,6 @@ public class SMPEnvironmentProperties implements DatabaseConnectionProperties {
         return getPropertyValue(property.getProperty(), property.getDefValue());
     }
 
-    public String getApplicationInitPropertyValue(SMPPropertyEnum property) {
-        return getPropertyValue(property.getProperty(), property.getDefValue());
-    }
-
     protected Map<String, String> getEnvironmentVariables() {
         return System.getenv();
     }
@@ -224,8 +221,7 @@ public class SMPEnvironmentProperties implements DatabaseConnectionProperties {
         }
 
         Map<String, String> envVars = getEnvironmentVariables();
-        String posixName = propertyName.replace('.', '_').replace('-', '_');
-        for (String candidate : new String[]{propertyName, posixName, posixName.toUpperCase()}) {
+        for (String candidate : HarmonyEnvironmentNames.candidates(propertyName)) {
             String propVal = envVars.get(candidate);
             if (propVal != null) {
                 logPropertyResolved("OS environment", candidate, propVal);

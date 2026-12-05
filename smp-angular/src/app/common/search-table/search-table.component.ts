@@ -16,6 +16,12 @@ import {SearchTableValidationResult} from "./search-table-validation-result.mode
 import {ExtendedHttpClient} from "../../http/extended-http-client";
 import ObjectUtils from "../utils/object-utils";
 import {TranslateService} from "@ngx-translate/core";
+import {
+  custodyConflictOf,
+  CUSTODY_MESSAGE_KEY,
+  lockConflictOf,
+  lockMessageKey
+} from "../../system-settings/admin-properties/property-ro.model";
 import {MatTableDataSource} from "@angular/material/table";
 import {SmpTableColDef} from "../components/smp-table/smp-table-coldef.model";
 import {PageEvent} from "@angular/material/paginator";
@@ -304,6 +310,18 @@ export class SearchTableComponent implements OnInit, AfterViewInit {
             }
           }, async err => {
             this.showSpinner = false;
+            // a refusal carries its facts in the body, so it is answered before the generic error flow
+            const conflict = lockConflictOf(err);
+            if (conflict) {
+              this.alertService.error(await lastValueFrom(this.translateService.get(
+                lockMessageKey(conflict.lockedByChannel), {variable: conflict.lockedByVariable})), false);
+              return;
+            }
+            if (custodyConflictOf(err)) {
+              this.alertService.error(await lastValueFrom(
+                this.translateService.get(CUSTODY_MESSAGE_KEY)), false);
+              return;
+            }
             try {
               console.log("eror: " + err)
               let parser = new DOMParser();
@@ -380,6 +398,11 @@ export class SearchTableComponent implements OnInit, AfterViewInit {
       return;
     }
     formRef.afterClosed().subscribe(result => {
+      if (result?.reloadRequired) {
+        // the dialog already committed its change on the server, so there is no row edit to merge
+        this.search();
+        return;
+      }
       if (result) {
         const changed = this.searchTableController.isRecordChanged(editRow, formRef.componentInstance.getCurrent());
         if (changed) {
