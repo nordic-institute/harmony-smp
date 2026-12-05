@@ -212,15 +212,15 @@ public class UISecurityConfig {
             LOG.warn("Bean [{}] is not configured because SSO CAS authentication is not enabled!", CasAuthenticationEntryPoint.class);
             return null;
         }
-        String casUrl = configurationService.getCasURL().toString();
+        String casUrl = configurationService.getCasURLRequiredForSso().toString();
         String casLoginPath = configurationService.getCasURLPathLogin();
         String casUrlLogin = Strings.CS.removeEnd(casUrl, "/") + Strings.CS.prependIfMissing(casLoginPath, "/");
-        URL path = configurationService.getCasCallbackUrl();
+        URL path = configurationService.getCasCallbackURLRequiredForSso();
 
         // create service properties
         ServiceProperties serviceProperties = new ServiceProperties();
         serviceProperties.setArtifactParameter(ServiceProperties.DEFAULT_CAS_ARTIFACT_PARAMETER);
-        serviceProperties.setService(path != null ? path.toExternalForm() : "null");
+        serviceProperties.setService(path.toExternalForm());
         serviceProperties.setAuthenticateAllArtifacts(true);
         // create entry point
         CasAuthenticationEntryPoint entryPoint = new CasAuthenticationEntryPoint();
