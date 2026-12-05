@@ -19,6 +19,7 @@
 package eu.europa.ec.edelivery.smp.config.init;
 
 
+import eu.europa.ec.edelivery.smp.cluster.HarmonyLockRegistry;
 import eu.europa.ec.edelivery.smp.data.dao.ConfigurationDao;
 import eu.europa.ec.edelivery.smp.data.dao.ExtensionDao;
 import eu.europa.ec.edelivery.smp.data.dao.ResourceDefDao;
@@ -32,20 +33,19 @@ import eu.europa.ec.smp.spi.ExtensionInfo;
 import eu.europa.ec.smp.spi.resource.ResourceDefinitionSpi;
 import eu.europa.ec.smp.spi.resource.ResourceHandlerSpi;
 import eu.europa.ec.smp.spi.resource.SubresourceDefinitionSpi;
+import jakarta.persistence.EntityManagerFactory;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Map;
 import java.util.Optional;
 
 /**
- * Class validates the registered extensions and updates the database. The validation is done at afterPropertiesSet(). Because the
- * transaction could not be yet initialized the method is wrapped wit the TransactionTemplate(txManager);
- *
+ * Class validates the registered extensions and updates the database. The validation is done at
+ * afterPropertiesSet().
  *
  * @author Joze Rihtarsic
  * @since 5.0
@@ -63,16 +63,20 @@ public class SMPExtensionInitializer implements InitializingBean {
 
     protected final ConfigurationDao configurationDao;
 
+    private final HarmonyBootTransactions transactions;
+
 
 
     public SMPExtensionInitializer(ApplicationContext applicationContext,
                                    PlatformTransactionManager txManager,
+                                   EntityManagerFactory entityManagerFactory,
                                    ExtensionDao extensionDao,
                                    ResourceDefDao resourceDefDao,
                                    SubresourceDefDao subresourceDefDao,
                                    ConfigurationDao configurationDao) {
         this.applicationContext = applicationContext;
         this.txManager = txManager;
+        this.transactions = new HarmonyBootTransactions(txManager, entityManagerFactory);
         this.extensionDao = extensionDao;
         this.resourceDefDao = resourceDefDao;
         this.subresourceDefDao = subresourceDefDao;
@@ -80,23 +84,29 @@ public class SMPExtensionInitializer implements InitializingBean {
     }
 
     /**
-     * Validate and initialize extension configuration
+     * Validate and initialize extension configuration.
+     *
+     * <p>Every node of a cluster runs this at every start against the tables the nodes share, so
+     * the walk that registers or updates the extensions runs in a transaction of its own under the
+     * {@link HarmonyLockRegistry#EXTENSION_REGISTRATION} lock: a node that arrives while a peer is
+     * registering updates instead of inserting the same rows again. The configuration reload that
+     * precedes the walk is an ordinary rebuild, in a transaction of its own: the configuration boot
+     * pass ran when the DAO was initialized, before this bean received it.
      */
     public void afterPropertiesSet() {
         LOG.debug("Initialize DomiSMP extensions");
-        // Transaction might not be yet initialized (@Transactional on this method does not help :) ).
-        // Wrap the method to TransactionTemplate to make possible database property initialization
-        TransactionTemplate tmpl = new TransactionTemplate(txManager);
-        tmpl.execute(status -> {
-            LOG.info("Start initial (re)load of the DomiSMP extension configuration");
+        LOG.info("Start initial (re)load of the DomiSMP extension configuration");
+        LOG.info("Load properties from database!");
+        configurationDao.reloadPropertiesFromDatabase();
+        transactions.runInNewTransaction(entityManager -> {
+            // the lock is the first statement of this transaction, so a node that arrives while a
+            // peer is registering waits here and then reads what that peer committed
+            HarmonyLockRegistry.acquire(entityManager, HarmonyLockRegistry.EXTENSION_REGISTRATION);
             validateExtensionData();
-            return null;
         });
     }
 
     public void validateExtensionData() {
-        LOG.info("Load properties from database!");
-        configurationDao.reloadPropertiesFromDatabase();
         // find all extension services
         Map<String, ExtensionInfo> registeredExtensions = applicationContext.getBeansOfType(ExtensionInfo.class);
         LOG.debug("Found registered extension count [{}]", registeredExtensions.size());
