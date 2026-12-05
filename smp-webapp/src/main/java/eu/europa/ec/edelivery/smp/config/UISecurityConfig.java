@@ -59,7 +59,6 @@ import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
-import org.springframework.web.server.adapter.ForwardedHeaderTransformer;
 
 import java.net.URL;
 import java.util.ArrayList;
@@ -347,20 +346,4 @@ public class UISecurityConfig {
         return new HttpSessionEventPublisher();
     }
 
-    /*
-     * Bean removes "Forwarded" and "X-Forwarded-*" headers if 'smp.http.forwarded.headers.enabled' is set to false.
-     * Else it extracts values from "Forwarded" and "X-Forwarded-*" headers to override the request URI so to reflects
-     * the client-originated protocol and address.
-     *
-     * NOTE: Enable use of headers with "security considerations" since an application cannot know if the headers were
-     * added by a proxy, as intended, or by a malicious client.
-     */
-    //@Bean(SMP_FORWARDED_HEADER_TRANSFORMER_BEAN)
-    @Bean
-    public ForwardedHeaderTransformer smpForwardedHeaderTransformer() {
-        ForwardedHeaderTransformer forwardedHeaderTransformer = new ForwardedHeaderTransformer();
-        forwardedHeaderTransformer.setRemoveOnly(false);
-        return forwardedHeaderTransformer;
-
-    }
 }

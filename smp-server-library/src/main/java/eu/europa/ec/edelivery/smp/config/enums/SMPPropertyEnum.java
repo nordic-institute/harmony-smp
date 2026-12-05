@@ -43,8 +43,6 @@ public enum SMPPropertyEnum {
             OPTIONAL, NOT_ENCRYPTED, RESTART_NEEDED, BOOLEAN),
     ENCODED_SLASHES_ALLOWED_IN_URL("encodedSlashesAllowedInUrl", "true", "Allow encoded slashes in context path. Set to true if slashes are are part of identifiers.",
             OPTIONAL, NOT_ENCRYPTED, RESTART_NEEDED, BOOLEAN),
-    HTTP_FORWARDED_HEADERS_ENABLED("smp.http.forwarded.headers.enabled", "false", "Use (value true) or remove (value false) forwarded headers! There are security considerations for forwarded headers since an application cannot know if the headers were added by a proxy, as intended, or by a malicious client.",
-            OPTIONAL, NOT_ENCRYPTED, NO_RESTART_NEEDED, BOOLEAN),
     HTTP_HSTS_MAX_AGE("smp.http.httpStrictTransportSecurity.maxAge", "31536000", "How long(in seconds) HSTS should last in the browser's cache(default one year)",
             OPTIONAL, NOT_ENCRYPTED, RESTART_NEEDED, INTEGER),
     HTTP_HEADER_SEC_POLICY("smp.http.header.security.policy", "", "Content Security Policy (CSP) default-src 'self'; script-src 'self';  connect-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'; form-action 'self';",
@@ -562,5 +560,3 @@ public enum SMPPropertyEnum {
         return this.errorMessageCode;
     }
 }
-
-
