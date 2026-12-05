@@ -40,6 +40,10 @@
             <artifactId>edelivery-springsecurity-2-way-ssl-auth</artifactId>
         </dependency>
         <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcpkix-jdk18on</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.niis.dynamic-discovery</groupId>
             <artifactId>dynamic-discovery-client</artifactId>
         </dependency>
@@ -103,10 +107,6 @@
             <!-- added only for tool: org.springframework.web.servlet.support.ServletUriComponentsBuilder -->
             <groupId>org.springframework</groupId>
             <artifactId>spring-webmvc</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.sun.mail</groupId>
-            <artifactId>jakarta.mail</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework</groupId>
@@ -280,10 +280,59 @@
             <artifactId>h2</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.niis</groupId>
+            <artifactId>harmonysmp-database-distribution</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <environmentVariables>
+                        <!-- The test process receives an empty resolved configuration. -->
+                        <HARMONY_RESOLVE_DONE>1</HARMONY_RESOLVE_DONE>
+                    </environmentVariables>
+                    <excludedEnvironmentVariables>
+                        <excludedEnvironmentVariable>HARMONY_CLASS_OPERATOR</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>HARMONY_CLASS_DERIVED</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>HARMONY_CLASS_LEGACY</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>HARMONY_CLASS_DEFAULT</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>HARMONY_CLASS_NATIVE</excludedEnvironmentVariable>
+                    </excludedEnvironmentVariables>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <configuration>
+                    <environmentVariables>
+                        <HARMONY_RESOLVE_DONE>1</HARMONY_RESOLVE_DONE>
+                    </environmentVariables>
+                    <excludedEnvironmentVariables>
+                        <excludedEnvironmentVariable>HARMONY_CLASS_OPERATOR</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>HARMONY_CLASS_DERIVED</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>HARMONY_CLASS_LEGACY</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>HARMONY_CLASS_DEFAULT</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>HARMONY_CLASS_NATIVE</excludedEnvironmentVariable>
+                    </excludedEnvironmentVariables>
+                </configuration>
+            </plugin>
             <plugin>
                 <artifactId>maven-antrun-plugin</artifactId>
                 <executions>
