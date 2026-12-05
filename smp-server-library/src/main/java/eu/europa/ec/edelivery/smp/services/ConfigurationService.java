@@ -178,6 +178,14 @@ public class ConfigurationService {
         return configurationDAO.getPropertyValue(HTTP_PROXY_PASSWORD);
     }
 
+    public void requireProxyCredentialsComplete() {
+        String password = getProxyCredentialToken();
+        if (!isBlank(getProxyUsername()) && (password == null || password.isEmpty())) {
+            throw new SMPRuntimeException(ErrorMessageType.CONFIGURATION)
+                    .addParam(ErrorMessageArgument.ERROR, "Missing proxy credential: " + HTTP_PROXY_PASSWORD.getProperty());
+        }
+    }
+
     public List<String> getCaseSensitiveDocumentScheme() {
         return configurationDAO.getPropertyValue(SUBRESOURCE_CASE_SENSITIVE_SCHEMES);
     }
