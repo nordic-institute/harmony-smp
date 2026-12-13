@@ -20,7 +20,7 @@ See the Licence for the specific language governing permissions and limitations 
     <version>3.0.0-SNAPSHOT</version>
     <licenses>
         <license>
-            <name>EUPL-2.1</name>
+            <name>EUPL-1.2</name>
             <url>https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12</url>
             <distribution>repo</distribution>
         </license>
@@ -79,7 +79,7 @@ See the Licence for the specific language governing permissions and limitations 
 
         <aspectj.version>1.9.25</aspectj.version>
         <commons-beanutils.version>1.11.0</commons-beanutils.version>
-        <commons-collections.version>20040616</commons-collections.version>
+        <commons-collections.version>3.2.2</commons-collections.version>
         <commons-fileupload.version>1.6.0</commons-fileupload.version>
         <commons-io.version>2.21.0</commons-io.version>
         <commons-lang3.version>3.20.0</commons-lang3.version>
