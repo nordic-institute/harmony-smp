@@ -7,7 +7,7 @@
 
 <div align="center">
 
-# Harmony Service Metadata Publisher (SMP)
+### Harmony eDelivery Access - Service Metadata Publisher (SMP)
 
 [![Go to Harmony Community Slack](https://img.shields.io/badge/Go%20to%20Community%20Slack-grey.svg)](https://harmonyedelivery.slack.com/)
 [![Get invited](https://img.shields.io/badge/No%20Slack-Get%20invited-green.svg)](https://edelivery.digital/harmony-edelivery-access-community)
