@@ -112,15 +112,19 @@ See the Licence for the specific language governing permissions and limitations 
         <junit-platform-surefire-provider.version>1.3.2</junit-platform-surefire-provider.version>
         <junitparams.version>1.1.1</junitparams.version>
         <liquibase.version>5.0.2</liquibase.version>
+        <liquibase.sha256>10356bea9dc57868a57fc3af88ad471f5027d67ad1f5fc88a9c2221401cbae23</liquibase.sha256>
         <logback.version>1.5.21</logback.version>
         <mariadb.client.version>3.5.8</mariadb.client.version>
+        <mariadb.client.sha256>6127dc7858047b3d4482899139640b0e2ab2b8abdeb708cfb8c011117771cddf</mariadb.client.sha256>
         <metro.version>2.2.1-1</metro.version>
 
         <mockito.version>5.20.0</mockito.version>
         <mysql.jdbc.version>9.6.0</mysql.jdbc.version>
+        <mysql.jdbc.sha256>66df1d453789dc8cb759a7dc17f58646893bf28483f262328650f170472a6ead</mysql.jdbc.sha256>
         <org.glassfish.jaxb.jaxb-runtime.version>4.0.6</org.glassfish.jaxb.jaxb-runtime.version>
         <slf4j.version>2.0.17</slf4j.version>
         <spring-boot.tomcat.version>10.1.60</spring-boot.tomcat.version>
+        <spring-boot.tomcat.sha256>ba8998cb41b3695f3c2d47224c70f44035e9c6385652fdafdb64ac31c354efbd</spring-boot.tomcat.sha256>
         <spring-boot.version>3.5.8</spring-boot.version>
         <spring-modules-jakarta-commons.version>0.8</spring-modules-jakarta-commons.version>
         <spring.security.version>6.5.7</spring.security.version>
