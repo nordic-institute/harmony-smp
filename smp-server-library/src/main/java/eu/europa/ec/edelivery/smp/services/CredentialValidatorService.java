@@ -22,8 +22,6 @@ import eu.europa.ec.edelivery.smp.data.dao.CredentialDao;
 import eu.europa.ec.edelivery.smp.data.model.user.DBCredential;
 import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
-import eu.europa.ec.edelivery.smp.utils.HttpUtils;
-import org.apache.commons.lang3.Strings;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -56,10 +54,6 @@ public class CredentialValidatorService {
      * If the credentials are about to expire or are expired, it generates alerts.
      */
     public void validateCredentials() {
-        if (skipCredentialValidation()) {
-            LOG.debug("Skip Credentials validation");
-            return;
-        }
         validateCredentialsForBeforeExpireUsernames();
         validateCredentialsForExpiredUsernames();
 
@@ -151,28 +145,5 @@ public class CredentialValidatorService {
                 configurationService.getAlertExpiredCertificateInterval(),
                 configurationService.getAlertCredentialsBatchSize());
         dbUserExpiredList.forEach(alertService::alertCredentialExpired);
-    }
-
-    /**
-     * Method returns true if credential validation should be skipped. The validation is skipped if SMP runs in cluster
-     * and node server name is not "target" credential validation server.
-     *
-     * @return true if credential validation must be skipped
-     */
-    protected boolean skipCredentialValidation() {
-        if (!configurationService.isClusterEnabled()) {
-            LOG.debug("The server is not running in cluster mode. The Credential validation is not skipped!");
-            return false;
-        }
-        String serverHost = HttpUtils.getServerAddress();
-        String targetValidationServerHost = configurationService.getTargetServerForCredentialValidation();
-        if (Strings.CI.equals(serverHost, targetValidationServerHost)) {
-            LOG.debug("The server host [{}] is targeted Credential validation server! The Credential validation is not skipped!", targetValidationServerHost);
-            return false;
-        }
-
-        LOG.debug("The server host [{}] is not targeted Credential validation server [{}]. Skip credential validation!",
-                serverHost, targetValidationServerHost);
-        return true;
     }
 }

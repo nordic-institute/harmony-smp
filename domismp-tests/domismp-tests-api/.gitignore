@@ -1,0 +1,2 @@
+# The SoapUI scripting helper keeps its curl cookie jar beside the project it runs.
+**/cookie.txt

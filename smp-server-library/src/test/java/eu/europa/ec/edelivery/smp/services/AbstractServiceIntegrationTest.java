@@ -37,7 +37,6 @@ import eu.europa.ec.edelivery.smp.sml.SmlConnector;
 import eu.europa.ec.edelivery.smp.testutil.DBAssertion;
 import eu.europa.ec.edelivery.smp.testutil.TestConstants;
 import eu.europa.ec.edelivery.smp.testutil.TestDBUtils;
-import org.apache.commons.io.FileUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,8 +46,6 @@ import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.io.IOException;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 
 import static eu.europa.ec.edelivery.smp.testutil.TestConstants.*;
 
@@ -73,10 +70,6 @@ import static eu.europa.ec.edelivery.smp.testutil.TestConstants.*;
         "classpath:basic_conf_data-h2.sql"
 }, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_METHOD)
 public abstract class AbstractServiceIntegrationTest extends AbstractBaseDao {
-
-
-    protected Path resourceDirectory = Paths.get("src", "test", "resources", "keystores");
-    protected Path targetDirectory = Paths.get("target", "smp");
 
     @Autowired
     protected ResourceDao serviceGroupDao;
@@ -258,11 +251,6 @@ public abstract class AbstractServiceIntegrationTest extends AbstractBaseDao {
         serviceGroupDao.update(sg3);
 
          */
-    }
-
-    protected void resetKeystore() throws IOException {
-        FileUtils.deleteDirectory(targetDirectory.toFile());
-        FileUtils.copyDirectory(resourceDirectory.toFile(), targetDirectory.toFile());
     }
 
 }

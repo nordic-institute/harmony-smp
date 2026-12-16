@@ -42,11 +42,14 @@ import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.PersistenceUnit;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static eu.europa.ec.edelivery.smp.testutil.TestDBUtils.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -123,6 +126,39 @@ class AuditIntegrationTest extends AbstractBaseDao {
         alterVal.put("sequentialLoginFailureCount", 10);
 
         testAuditEntity(dbCredential, alterVal);
+
+        DBCredential markerCredential = createDBCredential("marker-history");
+        markerCredential.setUser(user);
+        try (EntityManager em = emf.createEntityManager()) {
+            persist(em, markerCredential);
+            Long id = markerCredential.getId();
+            markerCredential.setChangeRequired(true);
+            update(em, markerCredential);
+            markerCredential.setChangeRequired(false);
+            update(em, markerCredential);
+            em.clear();
+
+            AuditReader reader = AuditReaderFactory.get(em);
+            List<Number> revisions = reader.getRevisions(DBCredential.class, id);
+            assertEquals(3, revisions.size());
+            assertFalse(reader.find(DBCredential.class, id, revisions.get(0)).isChangeRequired());
+            assertTrue(reader.find(DBCredential.class, id, revisions.get(1)).isChangeRequired());
+            assertFalse(reader.find(DBCredential.class, id, revisions.get(2)).isChangeRequired());
+
+            // Reproduce a revision written before this property was audited.
+            em.getTransaction().begin();
+            assertEquals(1, em.createNativeQuery("UPDATE SMP_CREDENTIAL_AUD SET CHANGE_REQUIRED = NULL"
+                            + " WHERE ID = :id AND REV = :revision")
+                    .setParameter("id", id).setParameter("revision", revisions.get(0)).executeUpdate());
+            em.getTransaction().commit();
+            em.clear();
+            AuditReader historicalReader = AuditReaderFactory.get(em);
+            assertFalse(historicalReader.find(DBCredential.class, id, revisions.get(0)).isChangeRequired());
+            assertNull(em.createNativeQuery("SELECT CHANGE_REQUIRED FROM SMP_CREDENTIAL_AUD"
+                            + " WHERE ID = :id AND REV = :revision")
+                    .setParameter("id", id).setParameter("revision", revisions.get(0)).getSingleResult());
+            assertEquals(revisions, historicalReader.getRevisions(DBCredential.class, id));
+        }
     }
 
     @Test

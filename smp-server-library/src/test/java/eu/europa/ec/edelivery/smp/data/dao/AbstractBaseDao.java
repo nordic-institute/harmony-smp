@@ -32,7 +32,6 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 
 import static eu.europa.ec.edelivery.smp.config.enums.SMPEnvPropertyEnum.*;
 
@@ -63,32 +62,29 @@ public abstract class AbstractBaseDao {
     @Autowired
     protected TestUtilsDao testUtilsDao;
 
-    public static final String BUILD_FOLDER = "target";
-    public static final Path SECURITY_PATH = Paths.get(BUILD_FOLDER, "smp");
-    public static final String DATABASE_URL = "jdbc:h2:file:./target/DomiSmpTestDb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=TRUE;AUTO_SERVER=TRUE;";
-    public static final String DATABASE_USERNAME = "smp";
-    public static final String DATABASE_PASS = "smp";
-    public static final String DATABASE_DRIVER = "org.h2.Driver";
-    public static final String DATABASE_DIALECT = "org.hibernate.dialect.H2Dialect";
-
     static {
-        System.setProperty(JDBC_DRIVER.getProperty(), DATABASE_DRIVER);
-        System.setProperty(HIBERNATE_DIALECT.getProperty(), DATABASE_DIALECT);
-        System.setProperty(JDBC_URL.getProperty(), DATABASE_URL);
-        System.setProperty(JDBC_USER.getProperty(), DATABASE_USERNAME);
-        System.setProperty(JDBC_PASSWORD.getProperty(), DATABASE_PASS);
+        System.setProperty(JDBC_DRIVER.getProperty(), HarmonyTestInstallation.databaseDriver());
+        System.setProperty(HIBERNATE_DIALECT.getProperty(), HarmonyTestInstallation.databaseDialect());
+        System.setProperty(JDBC_URL.getProperty(), HarmonyTestInstallation.databaseUrl());
+        System.setProperty(JDBC_USER.getProperty(), HarmonyTestInstallation.databaseUsername());
+        System.setProperty(JDBC_PASSWORD.getProperty(), HarmonyTestInstallation.databasePassword());
         System.setProperty(SMP_MODE_DEVELOPMENT.getProperty(), "true");
         System.setProperty(DATABASE_SHOW_SQL.getProperty(), "true");
-        System.setProperty(DATABASE_CREATE_DDL.getProperty(), "true");
-        System.setProperty(SECURITY_FOLDER.getProperty(), SECURITY_PATH.toFile().getPath());
+        // the deployed graph built the schema on a real engine, so Hibernate must not touch it
+        System.setProperty(DATABASE_CREATE_DDL.getProperty(),
+                Boolean.toString(!HarmonyTestInstallation.isWitnessSelected()));
+        System.setProperty(SECURITY_FOLDER.getProperty(), HarmonyTestInstallation.SECURITY_FOLDER.toFile().getPath());
 
+        // stages the provisioned install this context boots against, see
+        // HarmonyTestInstallation.provision()
+        HarmonyTestInstallation.provision();
     }
 
-    protected Path resourceDirectory = Paths.get("src", "test", "resources", "keystores");
+    protected Path resourceDirectory = HarmonyTestInstallation.FIXTURE_FOLDER;
 
     protected void resetKeystore() throws IOException {
-        FileUtils.deleteDirectory(SECURITY_PATH.toFile());
-        FileUtils.copyDirectory(resourceDirectory.toFile(), SECURITY_PATH.toFile());
+        FileUtils.deleteDirectory(HarmonyTestInstallation.SECURITY_FOLDER.toFile());
+        FileUtils.copyDirectory(resourceDirectory.toFile(), HarmonyTestInstallation.SECURITY_FOLDER.toFile());
     }
 
 }

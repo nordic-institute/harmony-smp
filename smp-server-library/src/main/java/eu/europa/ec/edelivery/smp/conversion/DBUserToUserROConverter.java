@@ -92,7 +92,7 @@ public class DBUserToUserROConverter implements Converter<DBUser, UserRO> {
     }
 
     private boolean isCredentialExpired(DBCredential source) {
-        return (source.getExpireOn() == null
-                || OffsetDateTime.now().isAfter(source.getExpireOn()));
+        return source.isChangeRequired() || (source.getExpireOn() != null
+                && OffsetDateTime.now().isAfter(source.getExpireOn()));
     }
 }

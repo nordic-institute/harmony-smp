@@ -39,7 +39,6 @@ import java.util.Map;
 import java.util.UUID;
 
 import static eu.europa.ec.edelivery.smp.config.SMPSecurityConstants.*;
-import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.SSO_CAS_URL;
 
 
 /**
@@ -69,10 +68,14 @@ public class SMPCasConfigurer {
      */
     @Bean(name = SMP_CAS_PROPERTIES_BEAN)
     public ServiceProperties serviceProperties() {
-        URL path = configurationService.getCasCallbackUrl();
+        if (!configurationService.isSSOEnabledForUserAuthentication()) {
+            LOG.debug(LOG_MESSAGE_NOT_CONFIGURED, SMP_CAS_PROPERTIES_BEAN);
+            return null;
+        }
+        URL path = configurationService.getCasCallbackURLRequiredForSso();
         ServiceProperties serviceProperties = new ServiceProperties();
         serviceProperties.setArtifactParameter(ServiceProperties.DEFAULT_CAS_ARTIFACT_PARAMETER);
-        serviceProperties.setService(path != null ? path.toExternalForm() : "null");
+        serviceProperties.setService(path.toExternalForm());
         serviceProperties.setAuthenticateAllArtifacts(true);
         LOG.info("Configured CAS ServiceProperties with callback Url: [{}]", serviceProperties.getService());
         return serviceProperties;
@@ -84,12 +87,7 @@ public class SMPCasConfigurer {
             LOG.debug(LOG_MESSAGE_NOT_CONFIGURED, "SMPCas20ServiceTicketValidator");
             return null;
         }
-        if (configurationService.getCasURL() == null) {
-            LOG.error("Bean  [{}]  is not created! Missing Service parameter [{}]!", SMP_CAS_PROPERTIES_BEAN, SSO_CAS_URL.getProperty());
-            return null;
-        }
-
-        String casUrl = configurationService.getCasURL().toString();
+        String casUrl = configurationService.getCasURLRequiredForSso().toString();
         String casTokenValidationSuffix = configurationService.getCasURLTokenValidation();
         SMPCas20ServiceTicketValidator validator = new SMPCas20ServiceTicketValidator(casUrl, casTokenValidationSuffix);
         validator.setCustomParameters(getCustomParameters());
@@ -106,9 +104,12 @@ public class SMPCasConfigurer {
         Map<String, String> map = new HashMap<>();
         // always return details
         map.put("userDetails", "true");
-        map.putAll(configurationService.getCasTokenValidationParams());
+        Map<String, String> parameters = configurationService.getCasTokenValidationParams();
+        if (parameters != null) {
+            map.putAll(parameters);
+        }
         List<String> groupList = configurationService.getCasURLTokenValidationGroups();
-        if (!groupList.isEmpty()) {
+        if (groupList != null && !groupList.isEmpty()) {
             map.put("groups", String.join(",", groupList));
         }
         LOG.debug("Set ticket validation parameters: [{}]", map);
@@ -150,8 +151,11 @@ public class SMPCasConfigurer {
     @Bean(SMP_CAS_FILTER_BEAN)
     public CasAuthenticationFilter casAuthenticationFilter(
             @Lazy @Qualifier(SMP_UI_AUTHENTICATION_MANAGER_BEAN) AuthenticationManager authenticationManager,
-            @Qualifier(SMP_CAS_PROPERTIES_BEAN) ServiceProperties casServiceProperties) {
-
+            @Nullable @Qualifier(SMP_CAS_PROPERTIES_BEAN) ServiceProperties casServiceProperties) {
+        if (!configurationService.isSSOEnabledForUserAuthentication()) {
+            LOG.debug(LOG_MESSAGE_NOT_CONFIGURED, SMP_CAS_FILTER_BEAN);
+            return null;
+        }
         CasAuthenticationFilter filter = new CasAuthenticationFilter();
         filter.setFilterProcessesUrl(SMP_SECURITY_PATH_CAS_AUTHENTICATE + "/login");
         filter.setServiceProperties(casServiceProperties);

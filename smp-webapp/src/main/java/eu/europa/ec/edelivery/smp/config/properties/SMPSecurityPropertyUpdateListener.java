@@ -25,7 +25,6 @@ import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.adapter.ForwardedHeaderTransformer;
 
 import java.util.Arrays;
 import java.util.List;
@@ -45,27 +44,21 @@ public class SMPSecurityPropertyUpdateListener implements PropertyUpdateListener
     private static final SMPLogger LOG = SMPLoggerFactory.getLogger(SMPSecurityPropertyUpdateListener.class);
 
     final WSSecurityConfig wsSecurityConfig;
-    final ForwardedHeaderTransformer forwardedHeaderTransformer;
-
-    public SMPSecurityPropertyUpdateListener(@Lazy WSSecurityConfig wsSecurityConfig,
-                                             @Lazy ForwardedHeaderTransformer forwardedHeaderTransformer) {
+    public SMPSecurityPropertyUpdateListener(@Lazy WSSecurityConfig wsSecurityConfig) {
         this.wsSecurityConfig = wsSecurityConfig;
-        this.forwardedHeaderTransformer = forwardedHeaderTransformer;
     }
 
     @Override
     public void updateProperties(Map<SMPPropertyEnum, Object> properties) {
         setExternalTlsAuthenticationWithClientCertHeaderEnabled((Boolean) properties.get(EXTERNAL_TLS_AUTHENTICATION_CLIENT_CERT_HEADER_ENABLED));
         setExternalTlsAuthenticationWithX509CertificateHeaderEnabled((Boolean) properties.get(EXTERNAL_TLS_AUTHENTICATION_CERTIFICATE_HEADER_ENABLED));
-        setForwardHeadersEnabled((Boolean) properties.get(HTTP_FORWARDED_HEADERS_ENABLED));
     }
 
     @Override
     public List<SMPPropertyEnum> handledProperties() {
         return Arrays.asList(
                 EXTERNAL_TLS_AUTHENTICATION_CLIENT_CERT_HEADER_ENABLED,
-                EXTERNAL_TLS_AUTHENTICATION_CERTIFICATE_HEADER_ENABLED,
-                HTTP_FORWARDED_HEADERS_ENABLED);
+                EXTERNAL_TLS_AUTHENTICATION_CERTIFICATE_HEADER_ENABLED);
     }
 
     public void setExternalTlsAuthenticationWithClientCertHeaderEnabled(Boolean clientCertEnabled) {
@@ -90,19 +83,6 @@ public class SMPSecurityPropertyUpdateListener implements PropertyUpdateListener
             LOG.warn("Set SSLClientCert HTTP header enabled: [true]. Do not enable this option when using SMP without reverse-proxy and HTTP header protection!");
         }
         wsSecurityConfig.setExternalTlsAuthenticationWithX509CertificateHeaderEnabled(clientCertEnabled);
-    }
-
-    public void setForwardHeadersEnabled(Boolean forwardHeadersEnabled) {
-        if (forwardHeadersEnabled == null) {
-            LOG.debug("Skip setting null Forward headers");
-            return;
-        }
-
-        LOG.info("Set http forward headers  enabled: [{}]." , forwardHeadersEnabled);
-        if (forwardHeadersEnabled) {
-            LOG.warn("Set http forward headers  enabled:: [true]. Do not enable this option when using SMP without reverse-proxy and HTTP header protection!");
-        }
-        forwardedHeaderTransformer.setRemoveOnly(!forwardHeadersEnabled);
     }
 
 }

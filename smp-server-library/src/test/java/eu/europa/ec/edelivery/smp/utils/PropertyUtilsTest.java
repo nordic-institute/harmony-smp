@@ -51,8 +51,6 @@ public class PropertyUtilsTest {
             HTTP_PROXY_PASSWORD,
             KEYSTORE_PASSWORD,
             TRUSTSTORE_PASSWORD,
-            KEYSTORE_PASSWORD_DECRYPTED,
-            TRUSTSTORE_PASSWORD_DECRYPTED,
             MAIL_SERVER_PASSWORD);
 
     private static final File ROOT_FOLDER = Paths.get("target").toFile();
@@ -72,8 +70,8 @@ public class PropertyUtilsTest {
                 {EMAIL, "test@2222.comsfs", false},
                 {EMAIL, "test@coms.fs", false},
                 {FILENAME, "myfilename.txt", true},
-                {PATH, "./", true},
-                {PATH, "./notexits", true}, // path will be created
+                {PATH, "store.p12", true},
+                {PATH, "/absolute/store.p12", true},
         };
     }
 
@@ -100,7 +98,7 @@ public class PropertyUtilsTest {
                 {TRUSTSTORE_FILENAME, "truststore.jks", File.class},
                 {CERTIFICATE_CRL_FORCE, "true", Boolean.class},
                 {ENCRYPTION_FILENAME, "enc.key", File.class},
-                {KEYSTORE_PASSWORD_DECRYPTED, "test", String.class}
+                {SMP_INSTANCE_NAME, "test", String.class}
         };
     }
 
@@ -191,6 +189,18 @@ public class PropertyUtilsTest {
             SMPRuntimeException exception = assertThrows(SMPRuntimeException.class, () -> PropertyUtils.parsePropertyType(propertyType, value, ROOT_FOLDER));
             assertNotNull(exception.getErrorCode());
         }
+    }
+
+    @Test
+    void parsePropertyTypePathResolvesAgainstTheRootFolder() {
+        // a bare name composes under the root folder, an absolute value wins over it, and a missing
+        // file is a warning and never a refusal: the store may be created at that path afterwards
+        assertEquals(new File(ROOT_FOLDER, "store.p12"),
+                PropertyUtils.parsePropertyType(PATH, "store.p12", ROOT_FOLDER));
+        assertEquals(new File("/absolute/store.p12"),
+                PropertyUtils.parsePropertyType(PATH, "/absolute/store.p12", ROOT_FOLDER));
+        assertEquals(new File("store.p12"),
+                PropertyUtils.parsePropertyType(PATH, "store.p12", null));
     }
 
     public static void assertType(SMPPropertyTypeEnum prop, Object value) {
@@ -395,7 +405,6 @@ public class PropertyUtilsTest {
             "smp.alert.certificate.expired.level",
             "smp.alert.certificate.expired.mail.subject",
             "smp.alert.credentials.cronJobExpression",
-            "smp.alert.credentials.serverInstance",
             "smp.alert.credentials.batch.size",
             "smp.alert.mail.from"
     };

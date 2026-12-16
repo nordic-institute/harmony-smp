@@ -19,6 +19,7 @@
 package eu.europa.ec.edelivery.smp.services.ui;
 
 import eu.europa.ec.edelivery.smp.config.ConversionTestConfig;
+import eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum;
 import eu.europa.ec.edelivery.smp.data.dao.AbstractJunit5BaseDao;
 import eu.europa.ec.edelivery.smp.data.dao.CredentialDao;
 import eu.europa.ec.edelivery.smp.data.dao.UserDao;
@@ -190,6 +191,15 @@ class UIUserServiceIntegrationTest extends AbstractJunit5BaseDao {
     }
 
     @Test
+    void passwordChangesRejectCharacterAndByteLimitViolations() {
+        for (String password : List.of("a".repeat(14), "a".repeat(65), "é".repeat(9) + "a".repeat(55))) {
+            SMPRuntimeException refusal = assertThrows(SMPRuntimeException.class,
+                    () -> testInstance.updateUserPassword(1L, 1L, "old", password));
+            assertEquals("error.invalid.request.user.password.change", refusal.getMessageCode());
+        }
+    }
+
+    @Test
     void testUpdateUserPasswordNotMatchReqExpression() {
         long authorizedUserId = 1L;
         long userToUpdateId = 1L;
@@ -244,15 +254,49 @@ class UIUserServiceIntegrationTest extends AbstractJunit5BaseDao {
         DBUser user = TestDBUtils.createDBUserByUsername(UUID.randomUUID().toString());
         DBCredential credential = TestDBUtils.createDBCredentialForUser(user, null, null);
         credential.setValue(BCrypt.hashpw("userPassword", BCrypt.gensalt()));
+        credential.setChangeRequired(true);
         userDao.persistFlushDetach(user);
         credentialDao.persistFlushDetach(credential);
 
         long authorizedUserId = user.getId();
         long userToUpdateId = user.getId();
         String authorizedPassword = "userPassword";
-        String newPassword = "TTTTtttt1111$$$$$";
+        String newPassword = "abcdefghijklmno";
+        String previousDays = configurationDao.getCachedProperty(SMPPropertyEnum.PASSWORD_POLICY_VALID_DAYS);
+        try {
+            setDatabaseProperty(SMPPropertyEnum.PASSWORD_POLICY_VALID_DAYS, "0");
+            testInstance.updateUserPassword(authorizedUserId, userToUpdateId, authorizedPassword, newPassword);
+            DBCredential updated = credentialDao.findUsernamePasswordCredentialForUserIdAndUI(user.getId()).orElseThrow();
+            assertFalse(updated.isChangeRequired());
+            assertNull(updated.getExpireOn());
+            assertTrue(BCrypt.checkpw(newPassword, updated.getValue()));
+        } finally {
+            setDatabaseProperty(SMPPropertyEnum.PASSWORD_POLICY_VALID_DAYS, previousDays);
+        }
+    }
 
-        testInstance.updateUserPassword(authorizedUserId, userToUpdateId, authorizedPassword, newPassword);
+    @Test
+    void administrativePasswordChangeSetsTheMarkerIndependentlyOfExpiry() {
+        DBUser administrator = TestDBUtils.createDBUserByUsername("marker-admin");
+        administrator.setApplicationRole(ApplicationRoleType.SYSTEM_ADMIN);
+        userDao.persistFlushDetach(administrator);
+        DBCredential adminCredential = TestDBUtils.createDBCredentialForUser(administrator, null, null);
+        adminCredential.setValue(BCrypt.hashpw("administrator-password", BCrypt.gensalt()));
+        credentialDao.persistFlushDetach(adminCredential);
+        DBUser target = TestDBUtils.createDBUserByUsername("marker-target");
+        userDao.persistFlushDetach(target);
+        String previousDays = configurationDao.getCachedProperty(SMPPropertyEnum.PASSWORD_POLICY_VALID_DAYS);
+        try {
+            for (String days : List.of("0", "30")) {
+                setDatabaseProperty(SMPPropertyEnum.PASSWORD_POLICY_VALID_DAYS, days);
+                testInstance.updateUserPassword(administrator.getId(), target.getId(), "administrator-password", "temporary-password");
+                DBCredential updated = credentialDao.findUsernamePasswordCredentialForUserIdAndUI(target.getId()).orElseThrow();
+                assertTrue(updated.isChangeRequired());
+                assertEquals(days.equals("0"), updated.getExpireOn() == null);
+            }
+        } finally {
+            setDatabaseProperty(SMPPropertyEnum.PASSWORD_POLICY_VALID_DAYS, previousDays);
+        }
     }
 
     @Test
@@ -271,7 +315,7 @@ class UIUserServiceIntegrationTest extends AbstractJunit5BaseDao {
         SMPRuntimeException result = assertThrows(SMPRuntimeException.class,
                 () -> testInstance.updateUserPassword(authorizedUserId, userToUpdateId, authorizedPassword, newPassword));
         assertEquals("error.invalid.request.user.password.change", result.getMessageCode());
-        MatcherAssert.assertThat(result.getMessage(), CoreMatchers.containsString("Must not be same as existing password"));
+        MatcherAssert.assertThat(result.getMessage(), CoreMatchers.containsString("at most 72 bytes in UTF-8"));
     }
 
     @Test

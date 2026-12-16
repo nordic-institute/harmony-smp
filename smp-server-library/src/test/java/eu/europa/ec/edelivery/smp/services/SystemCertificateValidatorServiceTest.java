@@ -74,8 +74,8 @@ class SystemCertificateValidatorServiceTest {
 
     @Test
     void validateSystemCertificates_ValidationsDisabled() {
-        Mockito.when(configurationService.getAlertBeforeExpireCertificateEnabled()).thenReturn(Boolean.FALSE);
-        Mockito.when(configurationService.getAlertExpiredCertificateEnabled()).thenReturn(Boolean.FALSE);
+        Mockito.when(configurationService.getAlertBeforeExpireSystemCertificateEnabled()).thenReturn(Boolean.FALSE);
+        Mockito.when(configurationService.getAlertExpiredSystemCertificateEnabled()).thenReturn(Boolean.FALSE);
 
         systemCertificateValidatorService.validateSystemCertificates();
 
@@ -84,8 +84,8 @@ class SystemCertificateValidatorServiceTest {
 
     @Test
     void validateSystemCertificates_ValidateBeforeExpiration() {
-        Mockito.when(configurationService.getAlertBeforeExpireCertificateEnabled()).thenReturn(Boolean.TRUE);
-        Mockito.when(configurationService.getAlertExpiredCertificateEnabled()).thenReturn(Boolean.FALSE);
+        Mockito.when(configurationService.getAlertBeforeExpireSystemCertificateEnabled()).thenReturn(Boolean.TRUE);
+        Mockito.when(configurationService.getAlertExpiredSystemCertificateEnabled()).thenReturn(Boolean.FALSE);
         Mockito.when(userDao.findUsersByApplicationRoles(EnumSet.of(ApplicationRoleType.SYSTEM_ADMIN))).thenReturn(List.of(systemAdmin));
         Mockito.when(configurationService.getAlertBeforeExpireSystemCertificatePeriod()).thenReturn(10);
         Mockito.when(configurationService.getAlertBeforeExpireSystemCertificateInterval()).thenReturn(10);
@@ -119,9 +119,34 @@ class SystemCertificateValidatorServiceTest {
     }
 
     @Test
+    void imminentSelectionKeepsItsAlertClassWhenTheCertificateExpiresBeforeEmission() {
+        OffsetDateTime expired = OffsetDateTime.now(ZoneOffset.UTC).minusSeconds(1);
+        Mockito.when(configurationService.getAlertBeforeExpireSystemCertificateEnabled()).thenReturn(true);
+        Mockito.when(configurationService.getAlertExpiredSystemCertificateEnabled()).thenReturn(false);
+        Mockito.when(configurationService.getAlertBeforeExpireSystemCertificatePeriod()).thenReturn(10);
+        Mockito.when(uiKeystoreService.getAboutToExpireCertificateAliases(10)).thenReturn(Map.of("crossing", expired));
+        Mockito.when(userDao.findUsersByApplicationRoles(EnumSet.of(ApplicationRoleType.SYSTEM_ADMIN)))
+                .thenReturn(List.of(systemAdmin));
+        Mockito.when(domainDao.getDomainsWithExpiringCertificates(Set.of("crossing")))
+                .thenReturn(List.of(new DBDomain.DBDomainExpiringCertificateMapping(
+                        "domain", "crossing", "crossing", true, true)));
+        Mockito.lenient().when(periodicalAlertDao.isSystemCertificateReadyForExpiredAlerts(
+                eq("crossing"), eq(SYSTEM_KEYSTORE), eq(expired), any())).thenReturn(true);
+        Mockito.lenient().when(periodicalAlertDao.isSystemCertificateReadyForBeforeExpireAlerts(
+                eq("crossing"), eq(SYSTEM_KEYSTORE), any())).thenReturn(true);
+
+        systemCertificateValidatorService.validateSystemCertificates();
+
+        Mockito.verify(alertService).alertBeforeSigningCertificateExpire(systemAdmin, "domain", "crossing", expired);
+        Mockito.verify(alertService).alertBeforeSmlIntegrationCertificateExpire(systemAdmin, "domain", "crossing", expired);
+        Mockito.verify(alertService, Mockito.never()).alertSigningCertificateExpired(any(), any(), any(), any());
+        Mockito.verify(alertService, Mockito.never()).alertSmlIntegrationCertificateExpired(any(), any(), any(), any());
+    }
+
+    @Test
     void validateSystemCertificates_ValidateExpired() {
-        Mockito.when(configurationService.getAlertBeforeExpireCertificateEnabled()).thenReturn(Boolean.FALSE);
-        Mockito.when(configurationService.getAlertExpiredCertificateEnabled()).thenReturn(Boolean.TRUE);
+        Mockito.when(configurationService.getAlertBeforeExpireSystemCertificateEnabled()).thenReturn(Boolean.FALSE);
+        Mockito.when(configurationService.getAlertExpiredSystemCertificateEnabled()).thenReturn(Boolean.TRUE);
         Mockito.when(userDao.findUsersByApplicationRoles(EnumSet.of(ApplicationRoleType.SYSTEM_ADMIN))).thenReturn(List.of(systemAdmin));
         Mockito.when(configurationService.getAlertExpiredSystemCertificateInterval()).thenReturn(10);
 

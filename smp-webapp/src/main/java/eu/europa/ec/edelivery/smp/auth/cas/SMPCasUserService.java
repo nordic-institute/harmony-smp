@@ -135,7 +135,7 @@ public class SMPCasUserService implements AuthenticationUserDetailsService<CasAs
     }
 
     protected String getValueFromCasPrincipal(MappingData data, Map<String, String> attributes, Map<String, String> mapping) {
-        String template = mapping.getOrDefault(data.name(), data.getDefaultValue());
+        String template = mapping == null ? data.getDefaultValue() : mapping.getOrDefault(data.name(), data.getDefaultValue());
         return StringNamedSubstitutor.resolve(template, attributes);
     }
 }

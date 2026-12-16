@@ -138,6 +138,8 @@ $purple-green-theme: mat.define-theme((
   --app-bg-color: #{$dark-bg};
   --app-text-strong: #{$full-white};
   --app-text-invert: #{$dark-bg};
+  --app-logo-light-display: none;
+  --app-logo-dark-display: block;
   --app-primary-95: #{map.get($palette, 95)};
   --app-primary-90: #{map.get($palette, 90)};
   --app-primary-60: #{map.get($palette, 60)};
@@ -198,6 +200,8 @@ $purple-green-theme: mat.define-theme((
   --app-bg-color: #{$full-white};
   --app-text-strong: #{$midnight};
   --app-text-invert: #{$full-white};
+  --app-logo-light-display: block;
+  --app-logo-dark-display: none;
 
   --app-primary-95: #{$primary-95};
   --app-primary-90: #{$primary-90};
@@ -456,6 +460,23 @@ a {
   flex-grow: 1;
   height: 100%;
   padding: 2em;
+}
+
+// Says why a property is read-only, wherever the console shows it
+.smp-property-lock-message {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.3em 0;
+  font-size: 0.85em;
+  font-style: italic;
+  color: var(--app-text-muted);
+
+  mat-icon {
+    font-size: 1.2em;
+    width: 1.2em;
+    height: 1.2em;
+  }
 }
 
 .panel {
@@ -782,10 +803,26 @@ domain-sml-integration-panel .smp-toolbar-row button {
       transition: padding $transition-smooth;
 
       img {
-        display: block;
+        margin: 0 auto;
+      }
+
+      .logo-light {
+        display: var(--app-logo-light-display);
+      }
+
+      .logo-dark {
+        display: var(--app-logo-dark-display);
+      }
+
+      .logo-full {
         width: 189px;
         min-width: 189px;
-        margin: 0 auto;
+      }
+
+      .logo-mark {
+        width: 44px;
+        height: 59px;
+        object-fit: contain;
       }
     }
 

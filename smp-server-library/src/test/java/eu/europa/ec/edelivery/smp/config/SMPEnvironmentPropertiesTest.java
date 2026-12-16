@@ -19,7 +19,10 @@
 package eu.europa.ec.edelivery.smp.config;
 
 import eu.europa.ec.edelivery.smp.config.enums.SMPEnvPropertyEnum;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -39,6 +42,32 @@ import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.EXTERNAL_T
 import static org.junit.jupiter.api.Assertions.*;
 
 class SMPEnvironmentPropertiesTest {
+
+    private final Map<String, String> systemPropertiesTakenAside = new HashMap<>();
+
+    /**
+     * What these cases assert is the environment resolution, and a system property outranks it by
+     * design, as {@link #systemPropertyTakesPriorityOverEnvVar} pins. Any test class that boots a
+     * Spring context sets those properties for the whole JVM once, so this class takes them aside
+     * around each case and puts them back, and every case then reads what its own environment map
+     * says whatever else ran in the same fork.
+     */
+    @BeforeEach
+    void takeTheSystemPropertiesAside() {
+        for (SMPEnvPropertyEnum property : SMPEnvPropertyEnum.values()) {
+            String value = System.getProperty(property.getProperty());
+            if (value != null) {
+                systemPropertiesTakenAside.put(property.getProperty(), value);
+                System.clearProperty(property.getProperty());
+            }
+        }
+    }
+
+    @AfterEach
+    void putTheSystemPropertiesBack() {
+        systemPropertiesTakenAside.forEach(System::setProperty);
+        systemPropertiesTakenAside.clear();
+    }
 
     private static SMPEnvironmentProperties createWithEnv(Map<String, String> envVars) {
         return new SMPEnvironmentProperties(null) {

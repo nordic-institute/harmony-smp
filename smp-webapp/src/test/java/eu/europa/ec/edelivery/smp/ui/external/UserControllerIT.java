@@ -125,7 +125,7 @@ class UserControllerIT extends AbstractControllerTest {
     }
 
     @Test
-    void testGetUserCredentialStatus() throws Exception {
+    void aPasswordWithoutExpiryDateOrRequiredChangeIsNotExpired() throws Exception {
         MockHttpSession session = loginWithUser2(mvc);
         UserRO userRO = getLoggedUserData(mvc, session);
         MvcResult response = mvc.perform(get(PATH + "/{user-id}/username-credential-status", userRO.getUserId())
@@ -138,13 +138,13 @@ class UserControllerIT extends AbstractControllerTest {
         assertNotNull(result);
         assertEquals(userRO.getUsername(), result.getName());
         assertTrue(result.isActive());
-        assertTrue(result.isExpired()); // set by admin
+        assertFalse(result.isExpired());
         assertNull(result.getExpireOn());
     }
 
 
     @Test
-    void testGetAccessTokenCredentials() throws Exception {
+    void anAccessTokenWithoutExpiryDateOrRequiredChangeIsNotExpired() throws Exception {
         MockHttpSession session = loginWithUser2(mvc);
         UserRO userRO = getLoggedUserData(mvc, session);
         MvcResult response = mvc.perform(get(PATH + "/{user-id}/access-token-credentials", userRO.getUserId())
@@ -159,7 +159,7 @@ class UserControllerIT extends AbstractControllerTest {
         CredentialRO credentialRO = result.get(0);
         assertEquals(CredentialType.ACCESS_TOKEN, credentialRO.getCredentialType());
         assertTrue(credentialRO.isActive());
-        assertTrue(credentialRO.isExpired()); // set by admin
+        assertFalse(credentialRO.isExpired());
         assertNull(credentialRO.getExpireOn());
     }
 }

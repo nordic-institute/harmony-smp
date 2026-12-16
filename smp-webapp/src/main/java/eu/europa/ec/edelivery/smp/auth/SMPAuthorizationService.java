@@ -224,7 +224,7 @@ public class SMPAuthorizationService {
         return userDetails;
     }
 
-    protected void validatePasswordNotChanged(SMPUserDetails userDetails) {
+    private void validatePasswordNotChanged(SMPUserDetails userDetails) {
         if (userDetails == null || userDetails.getUser() == null) {
             return;
         }
@@ -238,7 +238,7 @@ public class SMPAuthorizationService {
         OffsetDateTime currentChangedOn = credentialOpt.get().getChangedOn();
         OffsetDateTime sessionChangedOn = userDetails.getCredentialChangedOn();
         if (currentChangedOn != null && (sessionChangedOn == null || currentChangedOn.isAfter(sessionChangedOn))) {
-            LOG.info(SMPLogger.SECURITY_MARKER, "Password changed for user [{}]; invalidating session", userDetails.getUsername());
+            LOG.info(SMPLogger.SECURITY_MARKER, "Password changed for user [{}]. Invalidating session", userDetails.getUsername());
             throw new SessionAuthenticationException(ERR_INVALID_OR_NULL);
         }
     }
