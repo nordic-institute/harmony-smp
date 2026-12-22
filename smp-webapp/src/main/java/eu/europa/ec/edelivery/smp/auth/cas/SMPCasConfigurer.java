@@ -31,6 +31,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.cas.ServiceProperties;
 import org.springframework.security.cas.authentication.CasAuthenticationProvider;
 import org.springframework.security.cas.web.CasAuthenticationFilter;
+import org.springframework.security.web.authentication.session.SessionFixationProtectionStrategy;
 
 import java.net.URL;
 import java.util.HashMap;
@@ -160,6 +161,9 @@ public class SMPCasConfigurer {
         filter.setFilterProcessesUrl(SMP_SECURITY_PATH_CAS_AUTHENTICATE + "/login");
         filter.setServiceProperties(casServiceProperties);
         filter.setAuthenticationManager(authenticationManager);
+        // The filter is added to the chain as a bean, so the sessionManagement configuration of the chain does not apply to it:
+        // set the same protection here to issue a new session id on login and copy the attributes of the old session.
+        filter.setSessionAuthenticationStrategy(new SessionFixationProtectionStrategy());
         LOG.info("Created CAS Filter: [{}] with the properties: [{}]", filter.getClass().getSimpleName(), casServiceProperties.getArtifactParameter());
         return filter;
     }
