@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ContextConfiguration;
@@ -43,6 +44,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import static eu.europa.ec.edelivery.smp.test.testutils.MockMvcUtils.*;
 import static eu.europa.ec.edelivery.smp.ui.ResourceConstants.CONTEXT_PATH_PUBLIC_SECURITY_USER;
+import static eu.europa.ec.edelivery.smp.utils.SMPCookieWriter.SESSION_COOKIE_NAME;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.context.jdbc.Sql.ExecutionPhase.BEFORE_TEST_METHOD;
@@ -183,13 +185,20 @@ class UserResourceIT {
         newPass.setCurrentPassword(SG_USER2_PASSWD);
         newPass.setNewPassword(newPassword);
         assertNotEquals(newPassword, SG_USER2_PASSWD);
+        String sessionIdBeforeChange = sessionA.getId();
 
-        mvc.perform(put(PATH_PUBLIC + "/" + userRO.getUserId() + "/change-password")
+        MvcResult change = mvc.perform(put(PATH_PUBLIC + "/" + userRO.getUserId() + "/change-password")
                 .with(csrf())
                 .session(sessionA)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(newPass))
         ).andExpect(status().isOk()).andReturn();
+
+        assertNotEquals(sessionIdBeforeChange, sessionA.getId());
+        String sessionCookie = change.getResponse().getHeader(HttpHeaders.SET_COOKIE);
+        assertNotNull(sessionCookie);
+        assertTrue(sessionCookie.startsWith(SESSION_COOKIE_NAME + "=" + sessionA.getId() + "; "));
+        assertTrue(sessionCookie.contains("; SameSite="));
 
         mvc.perform(get(CONTEXT_PATH_PUBLIC_SECURITY_USER)
                 .with(csrf())

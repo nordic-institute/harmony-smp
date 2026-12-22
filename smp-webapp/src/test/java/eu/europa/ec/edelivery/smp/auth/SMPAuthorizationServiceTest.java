@@ -30,13 +30,17 @@ import eu.europa.ec.edelivery.smp.data.ui.auth.SMPAuthority;
 import eu.europa.ec.edelivery.smp.services.ConfigurationService;
 import eu.europa.ec.edelivery.smp.services.SMPExceptionLanguageService;
 import eu.europa.ec.edelivery.smp.services.SMPLanguageResourceService;
+import eu.europa.ec.edelivery.smp.utils.SMPCookieWriter;
 import eu.europa.ec.edelivery.smp.utils.SessionSecurityUtils;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.core.convert.ConversionService;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.core.io.support.ResourcePatternResolver;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
@@ -47,6 +51,7 @@ import java.time.OffsetDateTime;
 import java.util.Collections;
 import java.util.Optional;
 
+import static eu.europa.ec.edelivery.smp.utils.SMPCookieWriter.SESSION_COOKIE_NAME;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.*;
@@ -68,8 +73,15 @@ class SMPAuthorizationServiceTest {
     SMPLanguageResourceService smpLanguageResourceService = new SMPLanguageResourceService(configurationService, resourcePatternResolver);
     SMPExceptionLanguageService smpExceptionLanguageService = new SMPExceptionLanguageService(smpLanguageResourceService);
 
+    SMPCookieWriter smpCookieWriter = Mockito.mock(SMPCookieWriter.class);
+
     SMPAuthorizationService testInstance = new SMPAuthorizationService(userDao, domainMemberDao, groupMemberDao, resourceMemberDao, credentialDao, conversionService,
-            configurationService, smpExceptionLanguageService);
+            configurationService, smpExceptionLanguageService, smpCookieWriter);
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     @BeforeEach
     public void setup() {
@@ -243,6 +255,34 @@ class SMPAuthorizationServiceTest {
         testInstance.refreshSessionCredentialChangedOn(userDetails);
 
         assertEquals(currentTimestamp, userDetails.getCredentialChangedOn());
+    }
+
+    @Test
+    void keepSessionAfterCredentialChangeWritesTheCookieOfTheNewIdWithTheConfiguredAttributes() {
+        OffsetDateTime dbTimestamp = OffsetDateTime.now().plusSeconds(5);
+        SMPUserDetails userDetails = new SMPUserDetails(new DBUser() {{
+            setId(22L);
+            setUsername("user3");
+        }}, null, Collections.singletonList(SMPAuthority.S_AUTHORITY_USER));
+        DBCredential dbCredential = new DBCredential();
+        dbCredential.setChangedOn(dbTimestamp);
+        Mockito.when(credentialDao.findUsernamePasswordCredentialForUserIdAndUI(22L))
+                .thenReturn(Optional.of(dbCredential));
+        Mockito.when(configurationService.getSessionCookieSecure()).thenReturn(true);
+        Mockito.when(configurationService.getSessionCookieMaxAge()).thenReturn(1800);
+        Mockito.when(configurationService.getSessionCookiePath()).thenReturn("/smp");
+        Mockito.when(configurationService.getSessionCookieSameSite()).thenReturn("Strict");
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        String sessionIdBeforeChange = request.getSession(true).getId();
+
+        testInstance.keepSessionAfterCredentialChange(userDetails, request, response);
+
+        String sessionIdAfterChange = request.getSession(false).getId();
+        assertNotEquals(sessionIdBeforeChange, sessionIdAfterChange);
+        assertEquals(dbTimestamp, userDetails.getCredentialChangedOn());
+        Mockito.verify(smpCookieWriter).writeCookieToResponse(SESSION_COOKIE_NAME, sessionIdAfterChange, true, 1800, "/smp",
+                "Strict", request, response);
     }
 
 }

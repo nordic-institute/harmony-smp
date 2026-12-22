@@ -37,6 +37,7 @@ import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -163,7 +164,8 @@ public class UserAdminController {
     public UserRO changePassword(@PathVariable(PATH_PARAM_ENC_USER_ID) String userId,
                                  @PathVariable("update-user-id") String regenerateForUserId,
                                  @RequestBody PasswordChangeRO newPassword,
-                                 HttpServletRequest request) {
+                                 HttpServletRequest request,
+                                 HttpServletResponse response) {
         Long authorizedUserId = decryptEntityId(userId);
         Long changeUserId = decryptEntityId(regenerateForUserId);
         LOG.info("change the password of the currently logged in user:[{}] with id:[{}] ", changeUserId, regenerateForUserId);
@@ -175,8 +177,7 @@ public class UserAdminController {
 
         DBUser user = uiUserService.updateUserPassword(authorizedUserId, changeUserId, newPassword.getCurrentPassword(), newPassword.getNewPassword(),!currentUser.isCasAuthenticated());
         if (authorizedUserId.equals(changeUserId)) {
-            authorizationService.refreshSessionCredentialChangedOn(currentUser);
-            request.changeSessionId();
+            authorizationService.keepSessionAfterCredentialChange(currentUser, request, response);
         }
 
         return authorizationService.sanitize(uiUserService.convertToRo(user));
