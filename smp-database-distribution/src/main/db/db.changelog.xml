@@ -8,7 +8,8 @@
 
   <changeSet author="harmony" id="3.0.0-init" dbms="mysql,mariadb">
     <preConditions onFail="MARK_RAN" onError="HALT">
-      <not><tableExists tableName="SMP_USER"/></not>
+      <not><changeSetExecuted id="2.0.0-init" author="harmony" changeLogFile="harmony-smp/db.changelog.xml"/></not>
+      <not><changeSetExecuted id="0002:001" author="root" changeLogFile="/opt/harmony-smp/db/migrations/0002-Upgrade_4.2.sql"/></not>
     </preConditions>
     <sqlFile relativeToChangelogFile="true" path="migrations/3.0.0-snapshot.sql"/>
     <sqlFile relativeToChangelogFile="true" path="migrations/3.0.0-harmony-tables.sql"/>
@@ -17,7 +18,7 @@
 
   <changeSet author="harmony" id="2.0.0-init">
     <preConditions onFail="MARK_RAN" onError="HALT">
-      <not><tableExists tableName="SMP_USER"/></not>
+      <not><changeSetExecuted id="3.0.0-init" author="harmony" changeLogFile="harmony-smp/db.changelog.xml"/></not>
     </preConditions>
     <sqlFile dbms="mysql" relativeToChangelogFile="true" path="migrations/2.0.0-snapshot.sql"/>
   </changeSet>
@@ -62,7 +63,11 @@
 
   <changeSet author="harmony" id="2.2.0-upgrade" dbms="mysql,mariadb">
     <preConditions onFail="MARK_RAN" onError="HALT">
-      <not><tableExists tableName="SMP_PERIODICAL_ALERT"/></not>
+      <sqlCheck expectedResult="0">
+        SELECT COUNT(*) FROM DATABASECHANGELOG
+        WHERE ID = '3.0.0-init' AND AUTHOR = 'harmony'
+          AND FILENAME = 'harmony-smp/db.changelog.xml' AND EXECTYPE = 'EXECUTED'
+      </sqlCheck>
     </preConditions>
     <sqlFile relativeToChangelogFile="true" path="migrations/2.0.0-to-2.2.0-upgrade.sql"/>
     <rollback>
@@ -74,7 +79,11 @@
 
   <changeSet author="harmony" id="3.0.0-upgrade" dbms="mysql,mariadb">
     <preConditions onFail="MARK_RAN" onError="HALT">
-      <not><tableExists tableName="SMP_PERIODICAL_ALERT"/></not>
+      <sqlCheck expectedResult="0">
+        SELECT COUNT(*) FROM DATABASECHANGELOG
+        WHERE ID = '3.0.0-init' AND AUTHOR = 'harmony'
+          AND FILENAME = 'harmony-smp/db.changelog.xml' AND EXECTYPE = 'EXECUTED'
+      </sqlCheck>
     </preConditions>
     <sqlFile relativeToChangelogFile="true" path="migrations/2.2.0-to-3.0.0-upgrade-pre.sql"/>
     <sqlFile relativeToChangelogFile="true" path="migrations/2.2.0-to-3.0.0-upgrade.sql"/>
@@ -92,7 +101,6 @@
 
   <changeSet author="harmony" id="3.0.0-converge" dbms="mysql,mariadb">
     <preConditions onFail="MARK_RAN" onError="HALT">
-      <tableExists tableName="SMP_PERIODICAL_ALERT"/>
       <sqlCheck expectedResult="0">
         SELECT COUNT(*) FROM DATABASECHANGELOG
         WHERE ID = '3.0.0-init' AND AUTHOR = 'harmony'

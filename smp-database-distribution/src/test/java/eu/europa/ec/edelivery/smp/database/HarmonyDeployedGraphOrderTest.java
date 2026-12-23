@@ -17,7 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class HarmonyDeployedGraphOrderTest {
 
@@ -48,15 +48,94 @@ class HarmonyDeployedGraphOrderTest {
     }
 
     @Test
-    void theConvergenceRunsLastAndOnlyOnADatabaseThatWasMigrated() throws Exception {
+    void theConvergenceRunsLast() throws Exception {
         List<String> ids = changeSetIds();
         assertEquals("3.0.0-converge", ids.get(ids.size() - 1),
                 "the convergence is not the last changeset: " + ids);
+    }
 
-        String guard = changeSet("3.0.0-converge").getElementsByTagName("sqlCheck")
-                .item(0).getTextContent().replaceAll("\\s+", " ").trim();
-        assertTrue(guard.contains("FILENAME = 'harmony-smp/db.changelog.xml' AND EXECTYPE = 'EXECUTED'"),
-                "the convergence guard does not read this changelog's own ledger rows: " + guard);
+    @Test
+    void theGuardsDecideFromTheHistoryAndNeverFromTheSchema() throws Exception {
+        assertEquals(List.of(), changeSetsAskingForATable(),
+                "changesets of " + WRAPPER + " that ask the schema for a table");
+        assertUpgradeBlockAsksForTheInstallation();
+
+        assertRunsOnlyWithoutAnyOf("3.0.0-init", List.of(
+                "harmony-smp/db.changelog.xml::2.0.0-init::harmony",
+                "/opt/harmony-smp/db/migrations/0002-Upgrade_4.2.sql::0002:001::root"));
+        assertRunsOnlyWithoutAnyOf("2.0.0-init", List.of(
+                "harmony-smp/db.changelog.xml::3.0.0-init::harmony"));
+    }
+
+    private static List<String> changeSetsAskingForATable() throws Exception {
+        List<String> holders = new ArrayList<>();
+        NodeList questions = wrapper().getElementsByTagName("tableExists");
+        for (int i = 0; i < questions.getLength(); i++) {
+            Node holder = questions.item(i);
+            while (!"changeSet".equals(holder.getNodeName()) && holder.getParentNode() instanceof Element) {
+                holder = holder.getParentNode();
+            }
+            holders.add("changeSet".equals(holder.getNodeName())
+                    ? ((Element) holder).getAttribute("id") : "outside any changeset");
+        }
+        return holders;
+    }
+
+    private static void assertUpgradeBlockAsksForTheInstallation() throws Exception {
+        Element changeLog = wrapper().getDocumentElement();
+        Element installation = (Element) changeLog.getElementsByTagName("changeSet").item(0);
+        String question = "SELECT COUNT(*) FROM DATABASECHANGELOG WHERE ID = '" + installation.getAttribute("id")
+                + "' AND AUTHOR = 'harmony' AND FILENAME = '" + changeLog.getAttribute("logicalFilePath")
+                + "' AND EXECTYPE = 'EXECUTED'";
+
+        List<Element> upgradeBlock = upgradeBlock(changeLog);
+        assertFalse(upgradeBlock.isEmpty(), "no upgrade block in " + WRAPPER);
+        for (Element changeSet : upgradeBlock) {
+            String subject = "changeset " + changeSet.getAttribute("id") + " of " + WRAPPER;
+            NodeList checks = changeSet.getElementsByTagName("sqlCheck");
+            assertEquals(1, checks.getLength(), "sqlCheck conditions of " + subject);
+            Element check = (Element) checks.item(0);
+            assertEquals("0", check.getAttribute("expectedResult"), "expected result in " + subject);
+            assertEquals(question, check.getTextContent().replaceAll("\\s+", " ").trim(),
+                    "question asked by " + subject);
+        }
+    }
+
+    /** Every changeset but the inits and the steps from a 1.x origin, whose rows root wrote. */
+    private static List<Element> upgradeBlock(Element changeLog) {
+        List<Element> block = new ArrayList<>();
+        NodeList changeSets = changeLog.getElementsByTagName("changeSet");
+        for (int i = 0; i < changeSets.getLength(); i++) {
+            Element changeSet = (Element) changeSets.item(i);
+            if (!changeSet.getAttribute("id").endsWith("-init") && !comesFromLegacyOrigin(changeSet)) {
+                block.add(changeSet);
+            }
+        }
+        return block;
+    }
+
+    private static boolean comesFromLegacyOrigin(Element changeSet) {
+        NodeList executed = changeSet.getElementsByTagName("changeSetExecuted");
+        for (int i = 0; i < executed.getLength(); i++) {
+            if ("root".equals(((Element) executed.item(i)).getAttribute("author"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void assertRunsOnlyWithoutAnyOf(String changeSetId, List<String> origins) throws Exception {
+        String subject = "changeset " + changeSetId + " of " + WRAPPER;
+        List<String> excluded = new ArrayList<>();
+        NodeList executed = changeSet(changeSetId).getElementsByTagName("changeSetExecuted");
+        for (int i = 0; i < executed.getLength(); i++) {
+            Element origin = (Element) executed.item(i);
+            assertEquals("not", origin.getParentNode().getNodeName(),
+                    "an origin is required and not excluded by " + subject);
+            excluded.add(origin.getAttribute("changeLogFile") + "::" + origin.getAttribute("id")
+                    + "::" + origin.getAttribute("author"));
+        }
+        assertEquals(origins, excluded, "origins excluded by " + subject);
     }
 
     private static List<String> changeSetIds() throws Exception {
