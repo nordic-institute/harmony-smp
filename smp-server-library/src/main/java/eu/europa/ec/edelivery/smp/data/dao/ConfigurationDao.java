@@ -75,6 +75,9 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
     private static final SMPLogger LOG = SMPLoggerFactory.getLogger(ConfigurationDao.class);
     // serializes rebuilds without ever skipping one, see reloadPropertiesFromDatabasePrivate
     private final ReentrantLock rebuildLock = new ReentrantLock();
+    // serializes the fan-outs: each hands the listeners what is published when its turn comes, see
+    // updatePropertyListeners. Taken before rebuildLock and never while holding it
+    private final ReentrantLock fanOutLock = new ReentrantLock();
     // the rebuild's reads run in a transaction of their own, opened under the lock
     private final TransactionTemplate rebuildTransaction;
     // swapped by reference, never mutated in place, so a lock-free reader sees a whole snapshot
@@ -278,16 +281,16 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
 
     protected void reloadPropertiesFromDatabasePrivate() {
         // Rebuilds serialize and none is ever skipped: upstream returned on a busy guard, which could
-        // silently discard the apply of a console edit. The wait is bounded by one rebuild, so a
-        // caller that already holds a transaction keeps its pooled connection for that bound alone,
-        // and a plain lock is enough because nothing this short is worth interrupting.
-        CommittedSnapshot snapshot;
+        // silently discard the apply of a console edit. The wait here is bounded by one rebuild, so
+        // a caller that already holds a transaction keeps its pooled connection for that bound and
+        // for the fan-out that follows, and a plain lock is enough because nothing this short is
+        // worth interrupting.
         rebuildLock.lock();
         try {
             // The reads run in a transaction of their own, opened under the lock, so the snapshot is
             // always built from committed state read after any concurrent rebuild published, and
             // publications are monotone whatever transaction the caller holds.
-            snapshot = rebuildTransaction.execute(status -> {
+            CommittedSnapshot snapshot = rebuildTransaction.execute(status -> {
                 DatabaseProperties databaseProperties = new DatabaseProperties(memEManager);
                 updateDeprecatedValues(databaseProperties);
                 // operator env is a live tier above the store on every rebuild, so the cron reload cannot
@@ -310,9 +313,12 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
         } finally {
             rebuildLock.unlock();
         }
-        // update all listeners from the snapshot just published, outside the lock so listener work
-        // (including vault I/O) never extends the serialization
-        updatePropertyListeners(snapshot.resolved());
+        // update all listeners outside the rebuild lock, so listener work (including vault I/O)
+        // never extends the serialization of the rebuilds. The fan-out hands out what is published
+        // when its turn comes, never the snapshot this rebuild saved, so it cannot overwrite a
+        // later one. A caller waits here for the fan-outs ahead of it, with whatever transaction it
+        // holds
+        updatePropertyListeners();
     }
 
     /** What one rebuild read from committed state: the snapshot, its watermark and the content it was built from. */
@@ -440,8 +446,8 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
 
     protected void setInitializedTime(OffsetDateTime dateTime) {
         initiateDate = dateTime;
-        // update property listeners for the first time, from the snapshot currently published
-        updatePropertyListeners(publishedConfiguration());
+        // update property listeners for the first time
+        updatePropertyListeners();
     }
 
     /**
@@ -467,12 +473,29 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
     }
 
     /**
+     * Takes a turn at the fan-out and hands every listener what is published when the turn comes,
+     * or nothing while the application is not initialized. Fan-outs never overlap, so no listener
+     * works on two of them at once. Every publication is followed by a fan-out of its own, so the
+     * fan-out that takes the last turn hands out the last publication. The lock is reentrant, so a
+     * listener must never rebuild on its own thread: the fan-out nested there would hand out the
+     * newer snapshot and this one would then finish its loop with the older sample.
+     */
+    private void updatePropertyListeners() {
+        fanOutLock.lock();
+        try {
+            updatePropertyListeners(publishedConfiguration());
+        } finally {
+            fanOutLock.unlock();
+        }
+    }
+
+    /**
      * Fans one published snapshot out to every listener. Each listener's arguments, and the
      * conditions and values of the Vault update, are built from that one sample, so a rebuild that
      * publishes meanwhile cannot hand two listeners, or one listener's two updates, different
      * configurations. A listener that throws does not stop the others: its failure is logged, the
      * remaining listeners still receive the update, and one exception naming every failed listener
-     * is thrown after the loop.
+     * is thrown after the loop. The caller holds the fan-out lock.
      */
     private void updatePropertyListeners(ResolvedConfiguration published) {
         // wait to get all property listener beans to avoid cyclic initialization

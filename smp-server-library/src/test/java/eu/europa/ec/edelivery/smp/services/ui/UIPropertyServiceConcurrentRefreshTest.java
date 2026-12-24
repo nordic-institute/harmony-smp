@@ -14,11 +14,13 @@ import org.springframework.test.context.ContextConfiguration;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -129,6 +131,85 @@ class UIPropertyServiceConcurrentRefreshTest extends AbstractServiceIntegrationT
         assertEquals("written by the second", configurationDao.getCachedProperty(ANOTHER_EDITED));
     }
 
+    @Test
+    @Timeout(120)
+    void fanOutsTakeTurnsAndEachHandsOutWhatIsPublishedAtItsTurn() throws InterruptedException {
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Thread first = startEditor(failure, () -> edit("written first"));
+        Thread second = thread(failure, () -> edit("written second"), "second-console-editor");
+        Thread refreshEvent = thread(failure, configurationDao::contextRefreshedEvent, "context-refresh-event");
+        Thread third = thread(failure, () -> edit("written third"), "third-console-editor");
+        try {
+            awaitParked(failure);
+            // two edits and a refresh event are owed a fan-out while the first one is held, and
+            // both edits are published before it is released
+            second.start();
+            awaitPublished("written second", failure);
+            refreshEvent.start();
+            awaitEndedOrWaiting(refreshEvent);
+            third.start();
+            awaitPublished("written third", failure);
+        } finally {
+            listener.release();
+        }
+        first.join();
+        second.join();
+        refreshEvent.join();
+        third.join();
+        assertNull(failure.get());
+
+        assertEquals("written third", configurationDao.getCachedProperty(EDITED));
+        assertAll(
+                () -> assertEquals(
+                        List.of("written first", "written third", "written third", "written third"),
+                        listener.handed(),
+                        "after the held fan-out, every turn must hand out the snapshot published last"),
+                () -> assertFalse(listener.sawTwoFanOutsAtOnce(),
+                        "two fan-outs may never work inside one listener at once"));
+    }
+
+    private void edit(String value) {
+        testInstance.updatePropertyList(List.of(new PropertyRO(EDITED.getProperty(), value)));
+    }
+
+    private Thread thread(AtomicReference<Throwable> failure, Runnable work, String name) {
+        return new Thread(() -> {
+            try {
+                work.run();
+            } catch (Throwable thrown) {
+                failure.set(thrown);
+            }
+        }, name);
+    }
+
+    /** A publication never waits for a listener, so it is seen while a fan-out is still held. */
+    private void awaitPublished(String value, AtomicReference<Throwable> failure) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (!value.equals(configurationDao.getCachedProperty(EDITED))) {
+            if (failure.get() != null || System.nanoTime() > deadline) {
+                fail("the edit [" + value + "] was not published while the first fan-out was held"
+                        + (failure.get() == null ? "" : ", a thread failed with: " + failure.get()));
+            }
+            Thread.sleep(10);
+        }
+    }
+
+    /**
+     * Returns once the thread has ended or waits. The state is read only to give a fan-out that
+     * takes no turn the time to run before the release, so that it shows in what the listener was
+     * handed. Code that takes turns passes whatever the state answers, because its fan-out samples
+     * when its turn comes.
+     */
+    private void awaitEndedOrWaiting(Thread thread) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (thread.getState() != Thread.State.TERMINATED && thread.getState() != Thread.State.WAITING) {
+            if (System.nanoTime() > deadline) {
+                fail("the thread [" + thread.getName() + "] neither ended nor waited");
+            }
+            Thread.sleep(10);
+        }
+    }
+
     private Thread writerAndReloader(CountDownLatch bothReady, AtomicReference<Throwable> failure,
                                      SMPPropertyEnum property, String value) {
         return new Thread(() -> {
@@ -180,10 +261,11 @@ class UIPropertyServiceConcurrentRefreshTest extends AbstractServiceIntegrationT
     }
 
     /**
-     * Holds one nominated thread inside the property update fan-out and counts every fan-out it
-     * sees. The fan-out is the last step of a rebuild, so a thread parked there has published its
-     * snapshot and, when it edits, has not yet committed its write: that is the window a refresh
-     * tick has to survive.
+     * Holds one nominated thread inside the property update fan-out, counts every fan-out it sees,
+     * and records what each one handed it when its work ends, as a listener that configures a
+     * shared object does. The fan-out is the last step of a rebuild, so a thread parked there has
+     * committed its edit and published its snapshot: that is the window a refresh tick or a later
+     * edit has to survive.
      */
     static class RefreshParkingListener implements PropertyUpdateListener {
 
@@ -191,10 +273,15 @@ class UIPropertyServiceConcurrentRefreshTest extends AbstractServiceIntegrationT
         private volatile CountDownLatch parked = new CountDownLatch(1);
         private volatile CountDownLatch released = new CountDownLatch(1);
         private final AtomicInteger fanOutsSeen = new AtomicInteger();
+        private final AtomicInteger fanOutsInside = new AtomicInteger();
+        private volatile boolean sawTwoFanOutsAtOnce;
+        private final List<Object> handed = new CopyOnWriteArrayList<>();
 
         void parkNextFanOutOf(Thread editor) {
             parked = new CountDownLatch(1);
             released = new CountDownLatch(1);
+            sawTwoFanOutsAtOnce = false;
+            handed.clear();
             threadToPark = editor;
         }
 
@@ -210,9 +297,32 @@ class UIPropertyServiceConcurrentRefreshTest extends AbstractServiceIntegrationT
             return fanOutsSeen.get();
         }
 
+        /** What each fan-out handed over, in the order their work ended, since the last arming. */
+        List<Object> handed() {
+            return handed;
+        }
+
+        /** Whether a fan-out entered while another was inside, since the last arming. */
+        boolean sawTwoFanOutsAtOnce() {
+            return sawTwoFanOutsAtOnce;
+        }
+
         @Override
         public void updateProperties(Map<SMPPropertyEnum, Object> properties) {
             fanOutsSeen.incrementAndGet();
+            if (fanOutsInside.incrementAndGet() > 1) {
+                sawTwoFanOutsAtOnce = true;
+            }
+            try {
+                parkWhenNominated();
+                // recorded when the work ends, as a listener that configures a shared object does
+                handed.add(properties.get(SMPPropertyEnum.SMP_INSTANCE_NAME));
+            } finally {
+                fanOutsInside.decrementAndGet();
+            }
+        }
+
+        private void parkWhenNominated() {
             if (Thread.currentThread() != threadToPark) {
                 return;
             }
