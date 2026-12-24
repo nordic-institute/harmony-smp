@@ -22,6 +22,7 @@ import eu.europa.ec.edelivery.security.utils.KeystoreUtils;
 import eu.europa.ec.edelivery.smp.data.ui.CertificateRO;
 import eu.europa.ec.edelivery.smp.data.ui.KeystoreImportResult;
 import eu.europa.ec.edelivery.smp.data.ui.enums.EntityROStatus;
+import eu.europa.ec.edelivery.smp.exceptions.HarmonyImmutableDeliveryException;
 import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
 import eu.europa.ec.edelivery.smp.services.PayloadValidatorService;
@@ -30,6 +31,7 @@ import eu.europa.ec.edelivery.smp.utils.SessionSecurityUtils;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -44,8 +46,8 @@ import java.util.List;
 import java.util.Set;
 
 import static eu.europa.ec.edelivery.smp.ui.ResourceConstants.*;
+import static org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE;
 import static org.springframework.util.MimeTypeUtils.APPLICATION_JSON_VALUE;
-import static org.springframework.util.MimeTypeUtils.APPLICATION_OCTET_STREAM_VALUE;
 
 /**
  * @author Joze Rihtarsic
@@ -78,13 +80,19 @@ public class KeystoreAdminController {
         return keystoreEntriesList;
     }
 
+    /**
+     * Imports the keys of an uploaded keystore. The store and the password that opens it travel as
+     * parts of one multipart request: a password in the path lands in access logs and proxy logs,
+     * and a header would carry arbitrary password bytes over a transport defined for text.
+     */
     @PreAuthorize("@smpAuthorizationService.systemAdministrator AND @smpAuthorizationService.isCurrentlyLoggedIn(#userEncId)")
-    @PostMapping(path = "/{user-id}/upload/{keystoreType}/{password}", produces = APPLICATION_JSON_VALUE, consumes = APPLICATION_OCTET_STREAM_VALUE)
+    @PostMapping(path = "/{user-id}/upload/{keystoreType}", produces = APPLICATION_JSON_VALUE, consumes = MULTIPART_FORM_DATA_VALUE)
     public KeystoreImportResult uploadKeystore(@PathVariable(PATH_PARAM_ENC_USER_ID) String userEncId,
                                                @PathVariable("keystoreType") String keystoreType,
-                                               @PathVariable("password") String password,
-                                               @RequestBody byte[] fileBytes) {
-        LOG.info("Got keystore data size: {}, type {}, password length {}", fileBytes.length, keystoreType, password.length());
+                                               @RequestPart("file") MultipartFile keystoreFile,
+                                               @RequestParam("password") String password) throws IOException {
+        LOG.info("Got keystore data size: {}, type {}", keystoreFile.getSize(), keystoreType);
+        byte[] fileBytes = keystoreFile.getBytes();
         // validate uploaded content
         payloadValidatorService.validateUploadedContent(new ByteArrayInputStream(fileBytes), MimeTypeUtils.APPLICATION_OCTET_STREAM_VALUE);
         // try to open keystore
@@ -97,6 +105,11 @@ public class KeystoreAdminController {
             certificateROList.forEach(cert -> cert.setStatus(EntityROStatus.NEW.getStatusNumber()));
             keystoreImportResult.getAddedCertificates().addAll(certificateROList);
             keystoreImportResult.getIgnoredAliases().addAll(ignoredAliases);
+        } catch (HarmonyImmutableDeliveryException refusal) {
+            // a refusal is not a failure to read the upload: it states what the deployment allows,
+            // and the operator reads it as it is
+            LOG.warn("Keystore change refused: {}", refusal.getMessage());
+            keystoreImportResult.setErrorMessage(refusal.getMessage());
         } catch (KeyStoreException | CertificateException | NoSuchAlgorithmException | IOException |
                  UnrecoverableKeyException e) {
             String msg = e.getClass().getName() + " occurred while reading the keystore: " + e.getMessage();
@@ -135,6 +148,11 @@ public class KeystoreAdminController {
                 response.setAlias(alias);
                 response.setStatus(EntityROStatus.REMOVED.getStatusNumber());
             }
+        } catch (HarmonyImmutableDeliveryException refusal) {
+            // a refusal is not a failure to read the keystore: it states what the deployment
+            // allows, and the operator reads it as it is
+            LOG.warn("Keystore change refused: {}", refusal.getMessage());
+            response = creatEmptyResponse(alias, EntityROStatus.ERROR, refusal.getMessage());
         } catch (KeyStoreException | CertificateException | NoSuchAlgorithmException | IOException e) {
             String msg = e.getClass().getName() + " occurred while reading the keystore: " + e.getMessage();
             LOG.error(msg, e);

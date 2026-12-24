@@ -195,6 +195,7 @@ public class CRLVerifierService implements ICRLVerifierService {
                 if (useProxy() && !HttpUtils.doesTargetMatchNonProxy(targetUrl.getHost(), configurationService.getHttpNoProxyHosts())
                 ) {
                     LOG.debug("Using proxy for downloading URL: {}.", crlURL);
+                    configurationService.requireProxyCredentialsComplete();
                     String decryptedPassword = configurationService.getProxyCredentialToken();
                     Optional<Integer> proxyPort = configurationService.getHttpProxyPort();
                     inputStream = downloadURLViaProxy(crlURL, configurationService.getHttpProxyHost(),
@@ -258,23 +259,10 @@ public class CRLVerifierService implements ICRLVerifierService {
     }
 
     /**
-     * Checks if the parameters are valid. Valid means that they are not null and not empty.
-     *
-     * @param parameters the parameters to check
-     * @return true if the parameters are valid, false otherwise
+     * A configured username needs a nonempty password. Spaces are password characters.
      */
-    protected boolean isValidParameter(String... parameters) {
-        if (parameters == null || parameters.length == 0) {
-            return false;
-        }
-
-        for (String parameter : parameters) {
-
-            if (StringUtils.isBlank(parameter)) {
-                return false;
-            }
-        }
-        return true;
+    protected boolean isValidParameter(String proxyUser, String proxyPassword) {
+        return StringUtils.isNotBlank(proxyUser) && proxyPassword != null && !proxyPassword.isEmpty();
     }
 
     private void validateCertificateCRL(X509CRL x509CRL, BigInteger bi) throws CertificateRevokedException {

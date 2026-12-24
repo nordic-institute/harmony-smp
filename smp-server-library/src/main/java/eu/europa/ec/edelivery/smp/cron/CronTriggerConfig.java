@@ -18,8 +18,13 @@
  */
 package eu.europa.ec.edelivery.smp.cron;
 
+import eu.europa.ec.edelivery.smp.config.HarmonyConfigurationResolver;
+import eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum;
+import eu.europa.ec.edelivery.smp.config.env.HarmonyProvenance;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.Properties;
 
 import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.SMP_ALERT_CREDENTIALS_CRON;
 import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.SMP_PROPERTY_REFRESH_CRON;
@@ -41,16 +46,26 @@ public class CronTriggerConfig {
 
     @Bean(TRIGGER_BEAN_PROPERTY_REFRESH)
     public SMPDynamicCronTrigger getPropertyRefreshCronTrigger() {
-        return new SMPDynamicCronTrigger(SMP_PROPERTY_REFRESH_CRON.getDefValue(), SMP_PROPERTY_REFRESH_CRON);
+        return new SMPDynamicCronTrigger(initialExpression(SMP_PROPERTY_REFRESH_CRON), SMP_PROPERTY_REFRESH_CRON);
     }
 
     @Bean(TRIGGER_BEAN_CREDENTIAL_ALERTS)
     public SMPDynamicCronTrigger getCredentialAlertsCronTrigger() {
-        return new SMPDynamicCronTrigger(SMP_ALERT_CREDENTIALS_CRON.getDefValue(), SMP_ALERT_CREDENTIALS_CRON);
+        return new SMPDynamicCronTrigger(initialExpression(SMP_ALERT_CREDENTIALS_CRON), SMP_ALERT_CREDENTIALS_CRON);
     }
 
     @Bean(TRIGGER_BEAN_SYSTEM_CERTIFICATES_ALERTS)
     public SMPDynamicCronTrigger getSystemCertificatesAlertsCronTrigger() {
-        return new SMPDynamicCronTrigger(SMP_ALERT_SYSTEM_CERTIFICATES_CRON.getDefValue(), SMP_ALERT_SYSTEM_CERTIFICATES_CRON);
+        return new SMPDynamicCronTrigger(initialExpression(SMP_ALERT_SYSTEM_CERTIFICATES_CRON), SMP_ALERT_SYSTEM_CERTIFICATES_CRON);
+    }
+
+    /**
+     * The expression a trigger starts with, resolved through the configuration ladder over an empty
+     * store: a catalog default the deployment publishes applies from the first schedule instead of
+     * waiting for the first configuration refresh to correct the factory value.
+     */
+    private static String initialExpression(SMPPropertyEnum property) {
+        return HarmonyConfigurationResolver.effectiveRawValue(property, new Properties(),
+                HarmonyProvenance.requirePublishedBootProvenance(), property.getDefValue());
     }
 }

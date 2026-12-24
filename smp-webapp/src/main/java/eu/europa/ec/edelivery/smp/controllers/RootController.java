@@ -21,7 +21,6 @@ package eu.europa.ec.edelivery.smp.controllers;
 
 import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.ui.ModelMap;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -52,7 +51,6 @@ public class RootController {
     }
 
     public String getRemoteHost(HttpServletRequest httpReq) {
-        String host = httpReq.getHeader("X-Forwarded-For");
-        return StringUtils.isBlank(host) ? httpReq.getRemoteHost() : host;
+        return httpReq.getRemoteAddr();
     }
 }

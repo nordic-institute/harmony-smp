@@ -203,7 +203,7 @@ cleanArtefacts() {
   fi
 }
 
-#validateAndPrepareArtefacts
+validateAndPrepareArtefacts
 buildImages
 pushImageToDockerhub
 cleanArtefacts

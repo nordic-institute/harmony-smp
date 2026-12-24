@@ -575,6 +575,7 @@ public class SmlConnector implements ApplicationContextAware {
             return;
         }
         String proxyServer = configurationService.getHttpProxyHost();
+        configurationService.requireProxyCredentialsComplete();
         Optional<Integer> proxyPort = configurationService.getHttpProxyPort();
         String proxyUser = configurationService.getProxyUsername();
         String proxyPassword = configurationService.getProxyCredentialToken();

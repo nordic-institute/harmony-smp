@@ -61,9 +61,9 @@ class UISecurityConfigTest {
         String casCallbackUrl = "http://callback.local/smp";
         String casLoginPath = "login";
         doReturn(true).when(mockConfigurationService).isSSOEnabledForUserAuthentication();
-        doReturn(new URL(casUrl)).when(mockConfigurationService).getCasURL();
+        doReturn(new URL(casUrl)).when(mockConfigurationService).getCasURLRequiredForSso();
         doReturn(casLoginPath).when(mockConfigurationService).getCasURLPathLogin();
-        doReturn(new URL(casCallbackUrl)).when(mockConfigurationService).getCasCallbackUrl();
+        doReturn(new URL(casCallbackUrl)).when(mockConfigurationService).getCasCallbackURLRequiredForSso();
 
         CasAuthenticationEntryPoint result = testInstance.createCasAuthenticationEntryPoint();
 
@@ -110,10 +110,5 @@ class UISecurityConfigTest {
     @Test
     void httpSessionEventPublisherNotNull() {
         assertNotNull(testInstance.httpSessionEventPublisher());
-    }
-
-    @Test
-    void smpForwardedHeaderTransformerNotNull() {
-        assertNotNull(testInstance.smpForwardedHeaderTransformer());
     }
 }

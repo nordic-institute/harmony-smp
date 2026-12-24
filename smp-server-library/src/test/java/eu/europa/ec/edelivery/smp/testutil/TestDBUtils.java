@@ -37,6 +37,8 @@ import eu.europa.ec.edelivery.smp.data.ui.enums.AlertLevelEnum;
 import eu.europa.ec.edelivery.smp.data.ui.enums.AlertStatusEnum;
 import eu.europa.ec.edelivery.smp.data.ui.enums.AlertTypeEnum;
 
+import org.hibernate.exception.ConstraintViolationException;
+
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.UUID;
@@ -386,5 +388,21 @@ public class TestDBUtils {
 
     public static String anyString() {
         return UUID.randomUUID().toString();
+    }
+
+    /**
+     * Asserts that a failed persistence is the store refusing a duplicate, without naming the
+     * words any one engine happens to use for it. The violation surfaces at different depths
+     * depending on where it is detected, so the whole cause chain is searched.
+     */
+    public static void assertConstraintViolation(Throwable thrown) {
+        StringBuilder chain = new StringBuilder();
+        for (Throwable cause = thrown; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException) {
+                return;
+            }
+            chain.append("\n  ").append(cause.getClass().getName()).append(": ").append(cause.getMessage());
+        }
+        throw new AssertionError("no constraint violation in the cause chain:" + chain);
     }
 }

@@ -40,7 +40,6 @@ export class SmpConstants {
   public static readonly PATH_PARAM_ENC_CREDENTIAL_ID: string = '{credential-id}';
   public static readonly PATH_PARAM_ENC_MANAGED_USER_ID: string = '{managed-user-id}';
 
-  public static readonly PATH_PARAM_KEYSTORE_PWD: string = '{keystore-pwd}';
   public static readonly PATH_PARAM_KEYSTORE_TYPE: string = '{keystore-type}';
 
   public static readonly PATH_RESOURCE_TYPE_ALERT: string = 'alert';
@@ -277,8 +276,9 @@ export class SmpConstants {
   public static readonly REST_INTERNAL_KEYSTORE_DEPRECATED = SmpConstants.REST_INTERNAL + 'keystore';
   public static readonly REST_INTERNAL_KEYSTORE_MANAGE = SmpConstants.REST_INTERNAL + 'keystore' + '/' + SmpConstants.PATH_PARAM_ENC_USER_ID;
 
+  // the password of the uploaded store travels as a form part, never in the path
   public static readonly REST_INTERNAL_KEYSTORE_UPLOAD = SmpConstants.REST_INTERNAL_KEYSTORE_MANAGE + '/' + 'upload'
-    + '/' + SmpConstants.PATH_PARAM_KEYSTORE_TYPE + '/' + SmpConstants.PATH_PARAM_KEYSTORE_PWD;
+    + '/' + SmpConstants.PATH_PARAM_KEYSTORE_TYPE;
   public static readonly REST_INTERNAL_KEYSTORE_DELETE_ENTRY = SmpConstants.REST_INTERNAL_KEYSTORE_MANAGE + '/' + SmpConstants.PATH_ACTION_DELETE
     + '/' + SmpConstants.PATH_PARAM_CERT_ALIAS;
 

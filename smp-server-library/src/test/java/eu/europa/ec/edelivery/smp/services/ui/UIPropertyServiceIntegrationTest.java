@@ -91,7 +91,8 @@ class UIPropertyServiceIntegrationTest extends AbstractServiceIntegrationTest {
         dbConfiguration.setValue("1 1 * * * *");
 
         Map<String, DBConfiguration> dbProperties = Collections.singletonMap(propertyType.getProperty(), dbConfiguration);
-        PropertyRO propertyRO = testInstance.createProperty(propertyType, dbProperties);
+        PropertyRO propertyRO = testInstance.createProperty(propertyType, dbProperties,
+                configurationDao.getStoredPropertyNames());
 
         assertEquals(dbConfiguration.getProperty(), propertyRO.getProperty());
         assertEquals(propertyType.getDesc(), propertyRO.getDesc());
@@ -103,6 +104,19 @@ class UIPropertyServiceIntegrationTest extends AbstractServiceIntegrationTest {
         assertEquals(propertyType.isEncrypted(), propertyRO.isEncrypted());
         assertEquals(propertyType.isMandatory(), propertyRO.isMandatory());
         assertEquals(propertyType.isRestartNeeded(), propertyRO.isRestartNeeded());
+    }
+
+    @Test
+    void resetDeletesTheStoreRowSoThePropertyFallsToItsDefault() {
+        SMPPropertyEnum propertyType = SMP_PROPERTY_REFRESH_CRON;
+        configurationDao.setPropertyToDatabase(propertyType.getProperty(), "3 1 * * * *");
+        configurationDao.reloadPropertiesFromDatabase();
+        assertTrue(configurationDao.getStoredPropertyNames().contains(propertyType.getProperty()));
+
+        testInstance.resetProperty(propertyType.getProperty());
+
+        assertFalse(configurationDao.getStoredPropertyNames().contains(propertyType.getProperty()));
+        assertEquals(propertyType.getDefValue(), configurationDao.getCachedProperty(propertyType));
     }
 
     @Test

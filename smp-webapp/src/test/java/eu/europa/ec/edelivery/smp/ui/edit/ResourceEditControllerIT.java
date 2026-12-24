@@ -21,6 +21,7 @@ package eu.europa.ec.edelivery.smp.ui.edit;
 import eu.europa.ec.edelivery.smp.data.enums.VisibilityType;
 import eu.europa.ec.edelivery.smp.data.ui.*;
 import eu.europa.ec.edelivery.smp.data.ui.exceptions.ErrorResponseRO;
+import eu.europa.ec.edelivery.smp.exceptions.ErrorCode;
 import eu.europa.ec.edelivery.smp.services.ui.UIResourceSearchService;
 import eu.europa.ec.edelivery.smp.services.ui.UIResourceService;
 import eu.europa.ec.edelivery.smp.services.ui.filters.ResourceFilter;
@@ -173,8 +174,7 @@ class ResourceEditControllerIT extends AbstractControllerTest {
         assertNotNull(error);
 
         assertNotNull(error.getErrorCode());
-        assertEquals("error.invalid.request.resource.create.identifier.value.contains.forbidden.characters",
-                error.getErrorCode());
+        assertEquals(ErrorCode.INVALID_REQUEST.getErrorCode(), error.getErrorCode());
 
         assertNotNull(error.getErrorDescription());
         assertTrue(error.getErrorDescription().toLowerCase().contains("resource identifier"));
