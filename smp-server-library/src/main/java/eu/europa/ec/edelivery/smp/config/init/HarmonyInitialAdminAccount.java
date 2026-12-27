@@ -49,9 +49,9 @@ import static eu.europa.ec.edelivery.smp.exceptions.ErrorMessageType.CONFIGURATI
  * does not.
  *
  * <p>The password comes from the first channel that carries one: the operator's own variable, then
- * the file an installer left for this start, then a generated password. A generated password is
- * delivered to a file only its owner can read, before the account exists, and never reaches a log
- * line. Supplied and generated passwords must satisfy the effective policy before persistence.
+ * the file an installer left, then a generated password. A generated password is delivered to a
+ * file only its owner can read, before the account exists, and never reaches a log line. Supplied
+ * and generated passwords must satisfy the effective policy before persistence.
  *
  * <p>The account is settled only when no active administrator exists, and what happens then depends
  * on the name this installation gives its first administrator:
@@ -70,7 +70,9 @@ import static eu.europa.ec.edelivery.smp.exceptions.ErrorMessageType.CONFIGURATI
  * <p>Every node of a cluster runs this at every start, so the decision is taken under the
  * {@link HarmonyLockRegistry} lock, in a transaction of its own through the boot pass's
  * transactions: whichever node arrives second finds the account the first one committed and does
- * nothing. The transaction is this step's alone, so an infrastructure failure rolls back the
+ * nothing. The file an installer left is opened under that lock, by the node that has an account to
+ * settle, and removed once the step has decided, so a start that decided nothing leaves it for the
+ * one that does. The transaction is this step's alone, so an infrastructure failure rolls back the
  * account and lets the boot continue. An incompatible password policy refuses the boot, because
  * retrying cannot satisfy the operator's configuration.
  */
@@ -116,8 +118,9 @@ public final class HarmonyInitialAdminAccount {
     }
 
     /**
-     * Makes the account exist, or leaves the one that already does. Infrastructure failures are
-     * reported and retried on a later start. A password policy refusal ends this start.
+     * Makes the account exist, or leaves the one that already does, and removes the password an
+     * installer left once that is decided. Infrastructure failures are reported and retried on a
+     * later start, which still finds that password. A password policy refusal ends this start.
      *
      * @param databaseRows the store rows this boot read, which carry the credential policy in force
      */
@@ -129,11 +132,12 @@ public final class HarmonyInitialAdminAccount {
         } catch (RuntimeException failure) {
             LOG.error("Could not settle the initial administrator account. The console has no account to log in"
                     + " with until a later start settles it", failure);
+            return;
         }
+        removePreset();
     }
 
     private void provisionUnderLock(Properties databaseRows) {
-        String presetPassword = takePresetPassword();
         if (!creationEnabled()) {
             LOG.debug("Creating the initial administrator is disabled by [{}]", CREATE_VARIABLE);
             return;
@@ -146,7 +150,7 @@ public final class HarmonyInitialAdminAccount {
             if (hasAdministratorThatCanLogIn(entityManager)) {
                 LOG.debug("An administrator can log in, so no initial account is created");
             } else {
-                settle(entityManager, databaseRows, presetPassword);
+                settle(entityManager, databaseRows);
             }
         });
     }
@@ -155,7 +159,7 @@ public final class HarmonyInitialAdminAccount {
      * Creates the account, recovers the identity that already holds the name, or refuses to touch
      * it.
      */
-    private void settle(EntityManager entityManager, Properties databaseRows, String presetPassword) {
+    private void settle(EntityManager entityManager, Properties databaseRows) {
         String userName = userName();
         List<DBUser> usersWithName = usersNamed(entityManager, userName);
         if (usersWithName.size() > 1) {
@@ -163,15 +167,14 @@ public final class HarmonyInitialAdminAccount {
             return;
         }
         if (usersWithName.isEmpty()) {
-            create(entityManager, databaseRows, userName, presetPassword);
+            create(entityManager, databaseRows, userName);
             return;
         }
-        recover(entityManager, databaseRows, userName, presetPassword, usersWithName.get(0));
+        recover(entityManager, databaseRows, userName, usersWithName.get(0));
     }
 
-    private void create(EntityManager entityManager, Properties databaseRows, String userName,
-                        String presetPassword) {
-        String password = password(userName, presetPassword, databaseRows);
+    private void create(EntityManager entityManager, Properties databaseRows, String userName) {
+        String password = password(userName, databaseRows);
 
         DBUser administrator = new DBUser();
         administrator.setUsername(userName);
@@ -194,7 +197,7 @@ public final class HarmonyInitialAdminAccount {
      * still be using.
      */
     private void recover(EntityManager entityManager, Properties databaseRows, String userName,
-                         String presetPassword, DBUser administrator) {
+                         DBUser administrator) {
         if (administrator.getApplicationRole() != ApplicationRoleType.SYSTEM_ADMIN) {
             refuseIneligibleIdentity(userName);
             return;
@@ -210,7 +213,7 @@ public final class HarmonyInitialAdminAccount {
             return;
         }
 
-        String password = password(userName, presetPassword, databaseRows);
+        String password = password(userName, databaseRows);
         administrator.setActive(true);
 
         DBCredential credential = credentialIsNew
@@ -328,26 +331,37 @@ public final class HarmonyInitialAdminAccount {
 
     /**
      * The first channel that carries one: the operator's variable, the installer preset,
-     * generation.
+     * generation. The preset is opened here and nowhere earlier, so it is read by the node that
+     * holds the lock and has an account to settle, and by no start that does not need it.
      */
-    private String password(String userName, String presetPassword, Properties databaseRows) {
+    private String password(String userName, Properties databaseRows) {
         HarmonyPasswordPolicy policy = HarmonyPasswordPolicy.of(HarmonyConfigurationResolver.effectiveRawValue(
                 PASSWORD_POLICY_REGULAR_EXPRESSION, databaseRows, provenance,
                 PASSWORD_POLICY_REGULAR_EXPRESSION.getDefValue()));
-        String suppliedPassword = StringUtils.defaultIfEmpty(
-                new HarmonyEnvironmentSecret(environmentReader).read(PASSWORD_VARIABLE), presetPassword);
-        if (StringUtils.isEmpty(suppliedPassword)) {
-            return generatedAndDeliveredPassword(userName, policy);
+        String variablePassword = new HarmonyEnvironmentSecret(environmentReader).read(PASSWORD_VARIABLE);
+        if (StringUtils.isNotEmpty(variablePassword)) {
+            requirePassword(policy, variablePassword, "");
+            return variablePassword;
         }
-        requirePassword(policy, suppliedPassword, false);
-        return suppliedPassword;
+        String presetPassword = presetPassword();
+        if (StringUtils.isNotEmpty(presetPassword)) {
+            requirePassword(policy, presetPassword, ". The password is the one given at installation, kept at ["
+                    + presetFile() + "]. Remove that file to have a password generated, and start again");
+            return presetPassword;
+        }
+        return generatedAndDeliveredPassword(userName, policy);
     }
 
-    private static void requirePassword(HarmonyPasswordPolicy policy, String password, boolean generated) {
+    /**
+     * Refuses a password the effective policy does not accept.
+     *
+     * @param refusalDetail what the refusal adds about where the password came from, empty when the
+     *                      violation says it all
+     */
+    private static void requirePassword(HarmonyPasswordPolicy policy, String password, String refusalDetail) {
         policy.violation(password).ifPresent(violation -> {
             throw new PolicyRefusal("Cannot settle the initial administrator under "
-                    + PASSWORD_POLICY_REGULAR_EXPRESSION.getProperty() + ": " + violation
-                    + (generated ? ". The generated password has 24 characters from the generator's alphabet" : ""));
+                    + PASSWORD_POLICY_REGULAR_EXPRESSION.getProperty() + ": " + violation + refusalDetail);
         });
     }
 
@@ -392,13 +406,14 @@ public final class HarmonyInitialAdminAccount {
     }
 
     /**
-     * The password an installer collected for this installation, if it left one. It is read and
-     * removed on the same start whether or not this start uses it: it answers one installation and
-     * must never become a standing channel that outlives the answer.
+     * The password an installer collected for this installation, if it left one. It answers one
+     * installation and must never become a standing channel that outlives the answer, so the start
+     * that decides the account removes it whether or not it used it. The one exception is a start
+     * that decided nothing, because its transaction failed or the policy refused the password: it
+     * leaves the answer where it was for the start that does decide.
      */
-    private String takePresetPassword() {
-        Path preset = securityFolder.toPath().resolve(HarmonyInitialCredentialsFile.CREDENTIALS_DIRECTORY_NAME)
-                .resolve(PRESET_FILE_NAME);
+    private String presetPassword() {
+        Path preset = presetFile();
         if (!Files.isRegularFile(preset)) {
             return null;
         }
@@ -407,13 +422,35 @@ public final class HarmonyInitialAdminAccount {
             // own. Everything else survives byte for byte, trailing spaces included.
             String password = HarmonyEnvironmentSecret.stripTrailingLineTerminators(
                     Files.readString(preset, StandardCharsets.UTF_8));
-            Files.delete(preset);
             return StringUtils.isEmpty(password) ? null : password;
         } catch (IOException presetFailure) {
             throw new SMPRuntimeException(CONFIGURATION).addParam(ERROR,
-                    "Could not consume the administrator password left at [" + preset + "]: "
-                            + presetFailure.getMessage());
+                    "Could not read the administrator password left at [" + preset + "]: " + presetFailure);
         }
+    }
+
+    /**
+     * Removes the preset once the step has decided. Where a transaction ran, it runs after that
+     * transaction committed and never inside it, so a commit that fails leaves the answer for the
+     * start that settles the account. A peer that decided removes it too, and whichever comes
+     * second finds nothing to remove. A removal that fails is reported and undoes nothing: what the
+     * step decided stands. The cause is logged with its type, because the message of a file system
+     * exception is often the path alone.
+     */
+    private void removePreset() {
+        Path preset = presetFile();
+        try {
+            Files.deleteIfExists(preset);
+        } catch (IOException presetFailure) {
+            LOG.error("Could not remove the administrator password left at [{}]. It stays there in clear"
+                    + " until it is removed by hand: [{}]", preset, presetFailure.toString());
+        }
+    }
+
+    /** Where an installer leaves its answer, in the credential class of the security directory. */
+    private Path presetFile() {
+        return securityFolder.toPath().resolve(HarmonyInitialCredentialsFile.CREDENTIALS_DIRECTORY_NAME)
+                .resolve(PRESET_FILE_NAME);
     }
 
     /**
@@ -424,7 +461,7 @@ public final class HarmonyInitialAdminAccount {
      */
     private String generatedAndDeliveredPassword(String userName, HarmonyPasswordPolicy policy) {
         String password = HarmonyPasswordGenerator.generate();
-        requirePassword(policy, password, true);
+        requirePassword(policy, password, ". The generated password has 24 characters from the generator's alphabet");
         Map<String, String> entries = new LinkedHashMap<>();
         entries.put("Username", userName);
         entries.put("Password", password);

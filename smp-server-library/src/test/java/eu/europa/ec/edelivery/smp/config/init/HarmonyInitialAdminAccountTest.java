@@ -31,12 +31,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.orm.jpa.EntityManagerHolder;
 import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
@@ -56,6 +58,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -303,6 +306,73 @@ class HarmonyInitialAdminAccountTest {
         verify(transactionManager).rollback(any());
         verify(transactionManager, never()).commit(any());
         assertLogged(emittedLog, Level.ERROR, "Could not settle the initial administrator account");
+    }
+
+    @Test
+    void aStartWhoseCommitFailedLeavesThePresetForTheStartThatSettlesTheAccount() {
+        writePreset(PRESET_PASSWORD);
+        doThrow(new TransactionSystemException("the database is gone")).doNothing()
+                .when(transactionManager).commit(any());
+
+        account().provision(noStoredRows());
+
+        assertLogged(emittedLog, Level.ERROR, "Could not settle the initial administrator account");
+        assertTrue(Files.exists(presetFile()), "a start that settled nothing leaves the preset for the one that does");
+
+        account().provision(noStoredRows());
+
+        List<DBCredential> credentials = persistedEntities(DBCredential.class);
+        assertTrue(BCrypt.checkpw(PRESET_PASSWORD, credentials.get(credentials.size() - 1).getValue()),
+                "the start that settles the account uses the password the installer left");
+        assertFalse(Files.exists(credentialsFile()), "a password was supplied, so none is generated and delivered");
+        assertFalse(Files.exists(presetFile()), "the preset is removed once the account is decided");
+    }
+
+    @Test
+    void aPresetThePolicyRefusesStaysAndTheRefusalNamesTheWayOut() throws IOException {
+        writePreset("short1");
+
+        HarmonyInitialAdminAccount.PolicyRefusal refusal = assertThrows(HarmonyInitialAdminAccount.PolicyRefusal.class,
+                () -> account().provision(noStoredRows()));
+
+        assertTrue(refusal.getMessage().contains("smp.passwordPolicy.validationRegex"), refusal.getMessage());
+        assertTrue(refusal.getMessage().contains("The password is the one given at installation, kept at ["
+                + presetFile() + "]. Remove that file to have a password generated, and start again"),
+                refusal.getMessage());
+        assertTrue(Files.exists(presetFile()), "the refused answer waits for the operator and is never replaced in silence");
+        assertThrows(HarmonyInitialAdminAccount.PolicyRefusal.class, () -> account().provision(noStoredRows()),
+                "the next start refuses too");
+        assertFalse(Files.exists(credentialsFile()), "no password is generated in place of the one the operator gave");
+        verify(entityManager, never()).persist(any());
+
+        environment.put(HarmonyInitialAdminAccount.PASSWORD_VARIABLE, "short2");
+        HarmonyInitialAdminAccount.PolicyRefusal refusalOfTheVariable = assertThrows(
+                HarmonyInitialAdminAccount.PolicyRefusal.class, () -> account().provision(noStoredRows()));
+        assertFalse(refusalOfTheVariable.getMessage().contains("given at installation"),
+                "a password that came by variable is never laid at the door of the installer");
+
+        environment.remove(HarmonyInitialAdminAccount.PASSWORD_VARIABLE);
+        Files.delete(presetFile());
+        account().provision(noStoredRows());
+        assertTrue(BCrypt.checkpw(deliveredPassword(), createdCredential().getValue()),
+                "removing the file is the way out the refusal names: a password is generated and delivered");
+    }
+
+    @Test
+    void aPresetThatCannotBeRemovedIsReportedAndTheAccountStaysSettled() throws IOException {
+        environment.put(HarmonyInitialAdminAccount.PASSWORD_VARIABLE, OPERATOR_PASSWORD);
+        // a directory that holds something is the one thing no user can clear with a file removal
+        Files.createDirectories(presetFile().resolve("held"));
+
+        account().provision(noStoredRows());
+
+        assertTrue(BCrypt.checkpw(OPERATOR_PASSWORD, createdCredential().getValue()));
+        verify(transactionManager).commit(any());
+        assertLogged(emittedLog, Level.ERROR, "Could not remove the administrator password left at [" + presetFile()
+                + "]. It stays there in clear until it is removed by hand: [" + DirectoryNotEmptyException.class.getName());
+        boolean reportedAsUnsettled = emittedLog.list.stream()
+                .anyMatch(event -> event.getFormattedMessage().contains("Could not settle the initial administrator"));
+        assertFalse(reportedAsUnsettled, "the account is settled, so nothing says it is not");
     }
 
     @Test

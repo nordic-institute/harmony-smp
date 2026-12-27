@@ -26,6 +26,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -36,11 +38,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -50,6 +54,7 @@ class HarmonyInitialAdminAccountArbitrationTest extends AbstractBaseDao {
      * Longer than a node needs to hash a password and insert two rows, so the loser waits it out.
      */
     private static final String ADMINISTRATOR_NAME = "harmony";
+    private static final String PRESET_PASSWORD = "installer-collected-password";
 
     @PersistenceUnit
     private EntityManagerFactory entityManagerFactory;
@@ -131,6 +136,42 @@ class HarmonyInitialAdminAccountArbitrationTest extends AbstractBaseDao {
 
     @Test
     @Timeout(120)
+    void aNodeHeldBeforeItsTransactionLeavesThePresetToTheNodeThatDecides() throws Exception {
+        writePreset(PRESET_PASSWORD);
+        CountDownLatch firstNodeAtItsTransaction = new CountDownLatch(1);
+        CountDownLatch secondNodeDone = new CountDownLatch(1);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        HarmonyInitialAdminAccount heldNode = nodeHeldBeforeItsTransaction(firstNodeAtItsTransaction, secondNodeDone);
+        Thread firstNode = new Thread(() -> {
+            try {
+                heldNode.provision(new Properties());
+            } catch (RuntimeException nodeFailure) {
+                failure.set(nodeFailure);
+            }
+        });
+
+        firstNode.start();
+        try {
+            assertTrue(firstNodeAtItsTransaction.await(60, TimeUnit.SECONDS), "the first node reaches its transaction");
+            assertEquals(0, administratorCount(), "the held node has decided nothing yet");
+            nodeWithoutASuppliedPassword().provision(new Properties());
+            assertEquals(1, administratorCount(), "the second node decides while the first is held");
+        } finally {
+            secondNodeDone.countDown();
+            firstNode.join();
+        }
+
+        assertNull(failure.get(), "neither node may fail");
+        assertEquals(1, administratorCount(), "two nodes must leave one administrator, never two");
+        assertTrue(BCrypt.checkpw(PRESET_PASSWORD, consoleCredentialValue(administrator().getId())),
+                "the account holds the password the installer left");
+        assertFalse(Files.exists(deliveryFile()), "a password was supplied, so none is generated and delivered");
+        assertFalse(Files.exists(presetFile()), "the preset is removed once the account is decided");
+        assertNoErrorLogged();
+    }
+
+    @Test
+    @Timeout(120)
     void aRecoveryAddsOneAuditedRevisionToEveryTableItTouches() {
         DBUser retired = seedRetiredAdministrator();
         long userRevisions = auditedRevisions("SMP_USER_AUD", retired.getId());
@@ -171,7 +212,10 @@ class HarmonyInitialAdminAccountArbitrationTest extends AbstractBaseDao {
                 HarmonyInitialAdminAccount.PASSWORD_VARIABLE, "operator-chosen-password"));
     }
 
-    /** A node the operator gave no password, so it generates one and delivers it to the file. */
+    /**
+     * A node whose environment carries no password, so it takes the preset when an installer left
+     * one and otherwise generates a password and delivers it to the file.
+     */
     private HarmonyInitialAdminAccount nodeWithoutASuppliedPassword() {
         return node(Map.of(HarmonyInitialAdminAccount.USERNAME_VARIABLE, ADMINISTRATOR_NAME));
     }
@@ -181,6 +225,55 @@ class HarmonyInitialAdminAccountArbitrationTest extends AbstractBaseDao {
                 new HarmonyBootTransactions(transactionManager, entityManagerFactory), installation.toFile(),
                 new HarmonyProvenance(HarmonyProvenance.parseIndexes(Map.of()), Map.of()),
                 environment::get);
+    }
+
+    /**
+     * A node whose environment carries no password, parked where it opens the transaction of the
+     * lock until it is released. Whatever a node does before that transaction, it has done by then.
+     */
+    private HarmonyInitialAdminAccount nodeHeldBeforeItsTransaction(CountDownLatch reached, CountDownLatch released) {
+        PlatformTransactionManager heldTransactionManager = new PlatformTransactionManager() {
+            @Override
+            public TransactionStatus getTransaction(TransactionDefinition definition) {
+                reached.countDown();
+                try {
+                    released.await();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(interrupted);
+                }
+                return transactionManager.getTransaction(definition);
+            }
+
+            @Override
+            public void commit(TransactionStatus status) {
+                transactionManager.commit(status);
+            }
+
+            @Override
+            public void rollback(TransactionStatus status) {
+                transactionManager.rollback(status);
+            }
+        };
+        return new HarmonyInitialAdminAccount(
+                new HarmonyBootTransactions(heldTransactionManager, entityManagerFactory), installation.toFile(),
+                new HarmonyProvenance(HarmonyProvenance.parseIndexes(Map.of()), Map.of()),
+                Map.of(HarmonyInitialAdminAccount.USERNAME_VARIABLE, ADMINISTRATOR_NAME)::get);
+    }
+
+    private void writePreset(String password) throws IOException {
+        Files.createDirectories(presetFile().getParent());
+        Files.writeString(presetFile(), password, StandardCharsets.UTF_8);
+    }
+
+    private Path presetFile() {
+        return installation.resolve(HarmonyInitialCredentialsFile.CREDENTIALS_DIRECTORY_NAME)
+                .resolve(HarmonyInitialAdminAccount.PRESET_FILE_NAME);
+    }
+
+    private Path deliveryFile() {
+        return installation.resolve(HarmonyInitialCredentialsFile.CREDENTIALS_DIRECTORY_NAME)
+                .resolve(HarmonyInitialAdminAccount.CREDENTIALS_FILE_NAME);
     }
 
     /**
