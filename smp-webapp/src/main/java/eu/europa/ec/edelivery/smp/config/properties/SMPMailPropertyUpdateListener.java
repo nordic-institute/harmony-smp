@@ -40,6 +40,10 @@ import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.*;
  * transport the sender uses, because Jakarta Mail reads {@code mail.smtps.*} on the implicit TLS
  * transport and {@code mail.smtp.*} on the plain one, and STARTTLS exists only on the latter.
  *
+ * <p>The host, the user and the password are handed to the sender on every dispatch whatever they
+ * hold, an absent one included, because the host the sender holds is what decides whether a mail
+ * is sent and must never outlive the configuration that named it.
+ *
  * @author Joze Rihtarsic
  * @since 4.2
  */
@@ -73,10 +77,8 @@ public class SMPMailPropertyUpdateListener implements PropertyUpdateListener {
         Integer readTimeout = (Integer) properties.get(MAIL_SERVER_READ_TIMEOUT);
         Map<String, String> additionalOptions = (Map<String, String>) properties.get(MAIL_SERVER_PROPERTIES);
 
-        if (StringUtils.isNotBlank(host)) {
-            LOG.debug("Update mail sender property host");
-            mailSender.setHost(host);
-        }
+        LOG.debug("Update mail sender property host");
+        mailSender.setHost(host);
         if (port != null) {
             LOG.debug("Update mail sender property port");
             mailSender.setPort(port);

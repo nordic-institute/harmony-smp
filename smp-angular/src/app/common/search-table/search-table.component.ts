@@ -399,8 +399,10 @@ export class SearchTableComponent implements OnInit, AfterViewInit {
     }
     formRef.afterClosed().subscribe(result => {
       if (result?.reloadRequired) {
-        // the dialog already committed its change on the server, so there is no row edit to merge
+        // the dialog already committed its change on the server, so there is no row edit to merge,
+        // and the controller refreshes what it caches as it does after a save
         this.search();
+        this.searchTableController.dataSaved();
         return;
       }
       if (result) {

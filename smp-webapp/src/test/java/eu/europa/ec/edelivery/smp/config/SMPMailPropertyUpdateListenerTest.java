@@ -72,6 +72,11 @@ class SMPMailPropertyUpdateListenerTest {
         prop.put(MAIL_SERVER_HOST, testStringValue);
         testInstance.updateProperties(prop);
         Mockito.verify(javaMailSender, Mockito.times(1)).setHost(testStringValue);
+        for (String host : new String[]{null, "   "}) {
+            prop.put(MAIL_SERVER_HOST, host);
+            testInstance.updateProperties(prop);
+            Mockito.verify(javaMailSender).setHost(host);
+        }
     }
 
     @Test

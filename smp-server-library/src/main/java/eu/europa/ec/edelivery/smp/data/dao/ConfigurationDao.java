@@ -92,6 +92,8 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
     // have we loaded at least once, so an empty table does not refresh on every read
     volatile boolean initialized = false;
     OffsetDateTime initiateDate = null;
+    // what was published when initiateDate was taken, which restart-only consumers were built on
+    private volatile Properties publishedAtStart = null;
     boolean serverRestartNeeded = false;
     private final VaultDao vaultDao;
     // everything that happens once per boot, including the operator provenance the rebuild and the UI
@@ -446,6 +448,7 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
 
     protected void setInitializedTime(OffsetDateTime dateTime) {
         initiateDate = dateTime;
+        publishedAtStart = dateTime == null ? null : cachedProperties;
         // update property listeners for the first time
         updatePropertyListeners();
     }
@@ -765,7 +768,37 @@ public class ConfigurationDao extends BaseDao<DBConfiguration> {
             LOG.warn("Server restart is needed! Pending properties [{}]",
                     restartPendingProperties.stream().map(DBConfiguration::getProperty).collect(Collectors.toList()));
         }
-        return restartNeeded;
+        // a reset leaves no row for the query above to find, so published values are compared too
+        boolean changedWithoutRow = isRestartOnlyValueChangedWithoutRow(restartPendingProperties);
+        return restartNeeded || changedWithoutRow;
+    }
+
+    /**
+     * Whether this node has published, for a restart-only property that no pending row names,
+     * another value than the one published when it started. A reset deletes the row, so only the
+     * value tells it, at once on the node that took the reset and on each peer once its refresh has
+     * applied the deletion. It needs no filter for a property the environment provides, because a
+     * value that governs cannot change inside a process.
+     */
+    private boolean isRestartOnlyValueChangedWithoutRow(List<DBConfiguration> pendingRows) {
+        Properties atStart = publishedAtStart;
+        Properties published = cachedProperties;
+        if (atStart == null) {
+            return false;
+        }
+        Set<String> named = pendingRows.stream()
+                .map(DBConfiguration::getProperty).collect(Collectors.toSet());
+        List<String> changed = SMPPropertyEnum.getRestartOnChangeProperties().stream()
+                .map(SMPPropertyEnum::getProperty)
+                .filter(property -> !named.contains(property))
+                .filter(property -> !Objects.equals(
+                        atStart.getProperty(property), published.getProperty(property)))
+                .toList();
+        if (!changed.isEmpty()) {
+            LOG.warn("Server restart is needed! Properties published with another value than at the start [{}]",
+                    changed);
+        }
+        return !changed.isEmpty();
     }
 
     public File getSecurityFolder() {

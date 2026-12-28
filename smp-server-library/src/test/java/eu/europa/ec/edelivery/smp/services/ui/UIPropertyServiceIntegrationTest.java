@@ -36,6 +36,7 @@ import org.springframework.test.context.ContextConfiguration;
 import java.util.Collections;
 import java.util.Map;
 
+import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.HTTP_HSTS_MAX_AGE;
 import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.SMP_CLUSTER_ENABLED;
 import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.SMP_PROPERTY_REFRESH_CRON;
 import static eu.europa.ec.edelivery.smp.cron.CronTriggerConfig.TRIGGER_BEAN_PROPERTY_REFRESH;
@@ -117,6 +118,57 @@ class UIPropertyServiceIntegrationTest extends AbstractServiceIntegrationTest {
 
         assertFalse(configurationDao.getStoredPropertyNames().contains(propertyType.getProperty()));
         assertEquals(propertyType.getDefValue(), configurationDao.getCachedProperty(propertyType));
+    }
+
+    @Test
+    void aResetOfAValueTheNodeStartedOnAsksForARestart() {
+        SMPPropertyEnum propertyType = HTTP_HSTS_MAX_AGE;
+        configurationDao.setPropertyToDatabase(propertyType.getProperty(), "600");
+        startNodeOnTheStoredConfiguration();
+        assertFalse(isRestartAsked(), "a node started on the stored value asks for no restart");
+
+        testInstance.resetProperty(propertyType.getProperty());
+
+        assertEquals(propertyType.getDefValue(), configurationDao.getCachedProperty(propertyType));
+        assertTrue(isRestartAsked(), "the node still runs on the value it started with");
+    }
+
+    @Test
+    void aPeerThatAppliesAResetAtItsRefreshAsksForARestart() {
+        SMPPropertyEnum propertyType = HTTP_HSTS_MAX_AGE;
+        configurationDao.setPropertyToDatabase(propertyType.getProperty(), "600");
+        startNodeOnTheStoredConfiguration();
+        assertFalse(isRestartAsked(), "a node started on the stored value asks for no restart");
+
+        // another node resets the property, and this one meets the deletion at its refresh
+        configurationDao.deletePropertyFromDatabase(propertyType);
+        configurationDao.refreshProperties();
+
+        assertEquals(propertyType.getDefValue(), configurationDao.getCachedProperty(propertyType));
+        assertTrue(isRestartAsked(), "the peer still runs on the value it started with");
+    }
+
+    @Test
+    void anEditAnotherNodeCommittedAsksForARestartBeforeThisNodeRefreshes() {
+        SMPPropertyEnum propertyType = HTTP_HSTS_MAX_AGE;
+        startNodeOnTheStoredConfiguration();
+        assertFalse(isRestartAsked(), "a node that just started asks for no restart");
+
+        // the row another node wrote is in the shared store, and this node has not published it
+        configurationDao.setPropertyToDatabase(propertyType.getProperty(), "600");
+
+        assertEquals(propertyType.getDefValue(), configurationDao.getCachedProperty(propertyType));
+        assertTrue(isRestartAsked(), "the row alone asks for the restart");
+    }
+
+    /** The estate empties the store before each case, so a case publishes it before the start. */
+    private void startNodeOnTheStoredConfiguration() {
+        configurationDao.reloadPropertiesFromDatabase();
+        configurationDao.contextRefreshedEvent();
+    }
+
+    private boolean isRestartAsked() {
+        return testInstance.getTableList(-1, -1, null, null, null).isServerRestartNeeded();
     }
 
     @Test
