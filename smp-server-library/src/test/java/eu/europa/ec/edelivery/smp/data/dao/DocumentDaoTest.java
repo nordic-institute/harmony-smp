@@ -22,6 +22,9 @@ import eu.europa.ec.edelivery.smp.data.enums.DocumentVersionStatusType;
 import eu.europa.ec.edelivery.smp.data.enums.MembershipRoleType;
 import eu.europa.ec.edelivery.smp.data.enums.VisibilityType;
 import eu.europa.ec.edelivery.smp.data.model.doc.*;
+import eu.europa.ec.edelivery.smp.data.model.user.DBCredential;
+import eu.europa.ec.edelivery.smp.data.model.user.DBUser;
+import eu.europa.ec.edelivery.smp.testutil.TestDBUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,6 +34,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import jakarta.transaction.Transactional;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -201,5 +205,47 @@ class DocumentDaoTest extends AbstractBaseDao {
         assertEquals(expectedSize, dbDocumentVersions.size());
     }
 
+    /**
+     * A certificate identifies a subject, and the same subject can legitimately sign more than one
+     * document and hold a login credential besides. The document side therefore does not constrain
+     * the identifier to one row, and this case holds that open: the same identifier is carried by
+     * two document certificates and by a user credential's certificate at once.
+     */
+    @Test
+    void oneCertificateIdentifierIsCarriedByTwoDocumentsAndAUserCredential() {
+        // the credential helper derives a username from the identifier, and that column holds 64
+        String sharedIdentifier = "CN=shared-" + UUID.randomUUID().toString().substring(0, 8) + ",O=Harmony,C=SI";
+
+        DBDocumentProperty firstProperty = persistCertifiedProperty("first", sharedIdentifier);
+        DBDocumentProperty secondProperty = persistCertifiedProperty("second", sharedIdentifier);
+        DBUser credentialOwner = TestDBUtils.createDBUserByCertificate(sharedIdentifier);
+        testUtilsDao.persistFlushDetach(credentialOwner);
+
+        assertEquals(sharedIdentifier,
+                testUtilsDao.find(DBDocumentCertificate.class, firstProperty.getId()).getCertificateId());
+        assertEquals(sharedIdentifier,
+                testUtilsDao.find(DBDocumentCertificate.class, secondProperty.getId()).getCertificateId());
+        assertEquals(sharedIdentifier,
+                testUtilsDao.find(DBCredential.class, credentialOwner.getUserCredentials().get(0).getId())
+                        .getCertificate().getCertificateId());
+    }
+
+    private DBDocumentProperty persistCertifiedProperty(String name, String certificateIdentifier) {
+        // the helper asserts the current version is the second one, so it wants exactly two
+        DBDocument document = testUtilsDao.createAndPersistDocument(2, name, "certificate-reuse-scheme");
+
+        DBDocumentCertificate certificate = new DBDocumentCertificate();
+        certificate.setCertificateId(certificateIdentifier);
+
+        DBDocumentProperty property = new DBDocumentProperty();
+        property.setDocument(document);
+        property.setProperty(name);
+        property.setValue(certificateIdentifier);
+        property.setDocumentCertificate(certificate);
+        certificate.setDocumentProperty(property);
+
+        testUtilsDao.persistFlushDetach(property);
+        return property;
+    }
 
 }

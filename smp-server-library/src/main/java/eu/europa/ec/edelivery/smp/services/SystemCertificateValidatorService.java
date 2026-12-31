@@ -28,11 +28,9 @@ import eu.europa.ec.edelivery.smp.data.model.user.DBUser;
 import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
 import eu.europa.ec.edelivery.smp.services.ui.UIKeystoreService;
-import eu.europa.ec.edelivery.smp.services.ui.UITruststoreService;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -83,7 +81,7 @@ public class SystemCertificateValidatorService {
     }
 
     private void validateBeforeExpireCertificate() {
-        Boolean alertExpired = configurationService.getAlertBeforeExpireCertificateEnabled();
+        Boolean alertExpired = configurationService.getAlertBeforeExpireSystemCertificateEnabled();
         if (alertExpired == null || !alertExpired) {
             LOG.debug("Future expiration of system certificate validation is disabled");
             return;
@@ -94,11 +92,11 @@ public class SystemCertificateValidatorService {
 
         List<DBUser> systemAdministrators = userDao.findUsersByApplicationRoles(EnumSet.of(ApplicationRoleType.SYSTEM_ADMIN));
         domainDao.getDomainsWithExpiringCertificates(aboutToExpireCertificates.keySet())
-                .forEach(domain -> alertExpiringCertificate(systemAdministrators, domain, aboutToExpireCertificates));
+                .forEach(domain -> alertExpiringCertificate(systemAdministrators, domain, aboutToExpireCertificates, false));
     }
 
     private void validateExpiredCertificate() {
-        Boolean alertExpired = configurationService.getAlertExpiredCertificateEnabled();
+        Boolean alertExpired = configurationService.getAlertExpiredSystemCertificateEnabled();
         if (alertExpired == null || !alertExpired) {
             LOG.debug("Expiration of system certificate validation is disabled");
             return;
@@ -108,10 +106,11 @@ public class SystemCertificateValidatorService {
 
         List<DBUser> systemAdministrators = userDao.findUsersByApplicationRoles(EnumSet.of(ApplicationRoleType.SYSTEM_ADMIN));
         domainDao.getDomainsWithExpiringCertificates(expiredCertificates.keySet())
-                .forEach(domain -> alertExpiringCertificate(systemAdministrators, domain, expiredCertificates));
+                .forEach(domain -> alertExpiringCertificate(systemAdministrators, domain, expiredCertificates, true));
     }
 
-    private void alertExpiringCertificate(List<DBUser> systemAdministrators, DBDomain.DBDomainExpiringCertificateMapping domain, Map<String, OffsetDateTime> expirationDates) {
+    private void alertExpiringCertificate(List<DBUser> systemAdministrators, DBDomain.DBDomainExpiringCertificateMapping domain,
+                                         Map<String, OffsetDateTime> expirationDates, boolean expired) {
         OffsetDateTime expireTestDate = OffsetDateTime.now();
         if (domain.isMatchedSmlCertificate()) {
             String smlClientKeyAlias = domain.getSmlClientKeyAlias();
@@ -119,9 +118,9 @@ public class SystemCertificateValidatorService {
             OffsetDateTime lastSendAlertDate = expireTestDate.minusDays(alertInterval);
             OffsetDateTime expirationDate = expirationDates.get(smlClientKeyAlias);
             systemAdministrators.forEach(systemAdministrator -> {
-                if (isCertificateAlreadyExpired(expirationDate) && periodicalAlertDao.isSystemCertificateReadyForExpiredAlerts(smlClientKeyAlias, SYSTEM_KEYSTORE, expirationDate, lastSendAlertDate)) {
+                if (expired && periodicalAlertDao.isSystemCertificateReadyForExpiredAlerts(smlClientKeyAlias, SYSTEM_KEYSTORE, expirationDate, lastSendAlertDate)) {
                     alertService.alertSmlIntegrationCertificateExpired(systemAdministrator, domain.getDomainCode(), smlClientKeyAlias, expirationDate);
-                } else if (periodicalAlertDao.isSystemCertificateReadyForBeforeExpireAlerts(smlClientKeyAlias, SYSTEM_KEYSTORE, lastSendAlertDate)) {
+                } else if (!expired && periodicalAlertDao.isSystemCertificateReadyForBeforeExpireAlerts(smlClientKeyAlias, SYSTEM_KEYSTORE, lastSendAlertDate)) {
                     alertService.alertBeforeSmlIntegrationCertificateExpire(systemAdministrator, domain.getDomainCode(), smlClientKeyAlias, expirationDate);
                 }
             });
@@ -132,16 +131,13 @@ public class SystemCertificateValidatorService {
             Integer alertInterval = configurationService.getAlertExpiredSystemCertificateInterval();
             OffsetDateTime lastSendAlertDate = expireTestDate.minusDays(alertInterval);
             systemAdministrators.forEach(systemAdministrator -> {
-                if (isCertificateAlreadyExpired(expirationDate) && periodicalAlertDao.isSystemCertificateReadyForExpiredAlerts(signatureKeyAlias, SYSTEM_KEYSTORE, expirationDate, lastSendAlertDate)) {
+                if (expired && periodicalAlertDao.isSystemCertificateReadyForExpiredAlerts(signatureKeyAlias, SYSTEM_KEYSTORE, expirationDate, lastSendAlertDate)) {
                     alertService.alertSigningCertificateExpired(systemAdministrator, domain.getDomainCode(), signatureKeyAlias, expirationDate);
-                } else if (periodicalAlertDao.isSystemCertificateReadyForBeforeExpireAlerts(signatureKeyAlias, SYSTEM_KEYSTORE, lastSendAlertDate)) {
+                } else if (!expired && periodicalAlertDao.isSystemCertificateReadyForBeforeExpireAlerts(signatureKeyAlias, SYSTEM_KEYSTORE, lastSendAlertDate)) {
                     alertService.alertBeforeSigningCertificateExpire(systemAdministrator, domain.getDomainCode(), signatureKeyAlias, expirationDate);
                 }
             });
         }
     }
 
-    private boolean isCertificateAlreadyExpired(OffsetDateTime expirationDate) {
-        return OffsetDateTime.now(ZoneOffset.UTC).isAfter(expirationDate);
-    }
 }

@@ -35,6 +35,19 @@ public class PropertyRO extends BaseRO{
     boolean mandatory;
     boolean restartNeeded;
     String valuePattern;
+    // the property is provided by the deployment environment and is read-only in the console
+    boolean locked;
+    // the channel the value arrives through (OPERATOR, LEGACY, RAW, DERIVED), which the console renders
+    String lockedByChannel;
+    // the variable an operator would act on (the current name, the deprecated alias, or the raw name)
+    String lockedByVariable;
+    // whether the configuration store holds a row for this property, so the console offers Reset only
+    // where there is something to reset
+    boolean hasStoreRow;
+    // why the console may not edit the value (LOCKED, CUSTODY), null when editing is available
+    String editRefusedReason;
+    // why the console may not reset the value (LOCKED, CUSTODY, NO_STORE_ROW), null when reset is available
+    String resetRefusedReason;
 
     public PropertyRO(){}
 
@@ -129,5 +142,53 @@ public class PropertyRO extends BaseRO{
 
     public void setValuePattern(String valuePattern) {
         this.valuePattern = valuePattern;
+    }
+
+    public boolean isLocked() {
+        return locked;
+    }
+
+    public void setLocked(boolean locked) {
+        this.locked = locked;
+    }
+
+    public String getLockedByChannel() {
+        return lockedByChannel;
+    }
+
+    public void setLockedByChannel(String lockedByChannel) {
+        this.lockedByChannel = lockedByChannel;
+    }
+
+    public String getLockedByVariable() {
+        return lockedByVariable;
+    }
+
+    public void setLockedByVariable(String lockedByVariable) {
+        this.lockedByVariable = lockedByVariable;
+    }
+
+    public boolean isHasStoreRow() {
+        return hasStoreRow;
+    }
+
+    public void setHasStoreRow(boolean hasStoreRow) {
+        this.hasStoreRow = hasStoreRow;
+    }
+
+    public String getEditRefusedReason() {
+        return editRefusedReason;
+    }
+
+    public void setEditRefusedReason(String editRefusedReason) {
+        this.editRefusedReason = editRefusedReason;
+    }
+
+    public String getResetRefusedReason() {
+        return resetRefusedReason;
+    }
+
+    public void setResetRefusedReason(String resetRefusedReason) {
+        this.resetRefusedReason = resetRefusedReason;
     }
 }

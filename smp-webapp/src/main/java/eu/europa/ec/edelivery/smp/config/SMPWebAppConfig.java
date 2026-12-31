@@ -35,6 +35,9 @@ import org.springframework.format.FormatterRegistry;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.ResourceHttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.web.multipart.MultipartResolver;
+import org.springframework.web.multipart.support.StandardServletMultipartResolver;
+import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.config.annotation.*;
 import org.springframework.web.util.UrlPathHelper;
 
@@ -172,5 +175,19 @@ public class SMPWebAppConfig implements WebMvcConfigurer {
                 classLoader);
 
         return new JCacheCacheManager(cacheManager);
+    }
+
+    /**
+     * Hands multipart requests to the container's own parser, which the servlet declaration in
+     * web.xml enables. The dispatcher finds this bean by name through its parent, the root
+     * context, so renaming it silently disables every multipart endpoint. Resolution is lazy:
+     * a multipart request nothing reads parts from is passed through byte-identical, which is
+     * what keeps the SMP protocol endpoints neutral to content types they do not consume.
+     */
+    @Bean(name = DispatcherServlet.MULTIPART_RESOLVER_BEAN_NAME)
+    public MultipartResolver multipartResolver() {
+        StandardServletMultipartResolver resolver = new StandardServletMultipartResolver();
+        resolver.setResolveLazily(true);
+        return resolver;
     }
 }

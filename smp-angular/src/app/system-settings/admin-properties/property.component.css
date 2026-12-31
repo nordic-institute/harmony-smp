@@ -60,3 +60,17 @@
   color: darkorange !important;
   font-weight: bold;
 }
+
+/* the value of an environment-provided property, read-only in the console */
+::ng-deep .table-row-locked {
+  color: var(--app-text-muted) !important;
+  font-style: italic;
+}
+
+.property-cluster-refresh {
+  display: inline-block;
+  padding: 5px;
+  margin-bottom: 15px;
+  color: var(--app-text-muted);
+  font-style: italic;
+}

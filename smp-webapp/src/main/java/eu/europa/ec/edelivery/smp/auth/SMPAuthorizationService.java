@@ -36,7 +36,10 @@ import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
 import eu.europa.ec.edelivery.smp.services.ConfigurationService;
 import eu.europa.ec.edelivery.smp.services.SMPExceptionLanguageService;
+import eu.europa.ec.edelivery.smp.utils.SMPCookieWriter;
 import eu.europa.ec.edelivery.smp.utils.SessionSecurityUtils;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.core.convert.ConversionService;
 import org.springframework.security.core.Authentication;
@@ -54,6 +57,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 import static eu.europa.ec.edelivery.smp.data.ui.auth.SMPAuthority.S_AUTHORITY_TOKEN_SYSTEM_ADMIN;
+import static eu.europa.ec.edelivery.smp.utils.SMPCookieWriter.SESSION_COOKIE_NAME;
 
 /**
  * @author Sebastian-Ion TINCU
@@ -72,6 +76,7 @@ public class SMPAuthorizationService {
 
     private final ConversionService conversionService;
     private final ConfigurationService configurationService;
+    private final SMPCookieWriter smpCookieWriter;
 
 
     public SMPAuthorizationService(UserDao userDao,
@@ -81,7 +86,8 @@ public class SMPAuthorizationService {
                                    CredentialDao credentialDao,
                                    ConversionService conversionService,
                                    ConfigurationService configurationService,
-                                   SMPExceptionLanguageService smpExceptionLanguageService) {
+                                   SMPExceptionLanguageService smpExceptionLanguageService,
+                                   SMPCookieWriter smpCookieWriter) {
         this.userDao = userDao;
         this.domainMemberDao = domainMemberDao;
         this.groupMemberDao = groupMemberDao;
@@ -89,6 +95,7 @@ public class SMPAuthorizationService {
         this.credentialDao = credentialDao;
         this.conversionService = conversionService;
         this.configurationService = configurationService;
+        this.smpCookieWriter = smpCookieWriter;
     }
 
     public boolean isSystemAdministrator() {
@@ -224,7 +231,7 @@ public class SMPAuthorizationService {
         return userDetails;
     }
 
-    protected void validatePasswordNotChanged(SMPUserDetails userDetails) {
+    private void validatePasswordNotChanged(SMPUserDetails userDetails) {
         if (userDetails == null || userDetails.getUser() == null) {
             return;
         }
@@ -238,7 +245,7 @@ public class SMPAuthorizationService {
         OffsetDateTime currentChangedOn = credentialOpt.get().getChangedOn();
         OffsetDateTime sessionChangedOn = userDetails.getCredentialChangedOn();
         if (currentChangedOn != null && (sessionChangedOn == null || currentChangedOn.isAfter(sessionChangedOn))) {
-            LOG.info(SMPLogger.SECURITY_MARKER, "Password changed for user [{}]; invalidating session", userDetails.getUsername());
+            LOG.info(SMPLogger.SECURITY_MARKER, "Password changed for user [{}]. Invalidating session", userDetails.getUsername());
             throw new SessionAuthenticationException(ERR_INVALID_OR_NULL);
         }
     }
@@ -249,6 +256,18 @@ public class SMPAuthorizationService {
         }
         Optional<DBCredential> credentialOpt = credentialDao.findUsernamePasswordCredentialForUserIdAndUI(userDetails.getUser().getId());
         credentialOpt.map(DBCredential::getChangedOn).ifPresent(userDetails::setCredentialChangedOn);
+    }
+
+    public void keepSessionAfterCredentialChange(SMPUserDetails userDetails, HttpServletRequest request, HttpServletResponse response) {
+        refreshSessionCredentialChangedOn(userDetails);
+        String sessionId = request.changeSessionId();
+        smpCookieWriter.writeCookieToResponse(SESSION_COOKIE_NAME,
+                sessionId,
+                configurationService.getSessionCookieSecure(),
+                configurationService.getSessionCookieMaxAge(),
+                configurationService.getSessionCookiePath(),
+                configurationService.getSessionCookieSameSite(),
+                request, response);
     }
 
     public UserRO getLoggedUserData() {

@@ -53,7 +53,7 @@ import java.io.IOException;
         HibernateJpaAutoConfiguration.class})
 public class SMPApplication implements ApplicationRunner {
 
-    private static final String APPLICATION_NAME = "domismp.war";
+    private static final String APPLICATION_NAME = "harmonysmp.war";
 
     private static final Logger LOG = LoggerFactory.getLogger(SMPApplication.class);
 

@@ -41,6 +41,7 @@ import eu.europa.ec.edelivery.smp.exceptions.SMPRuntimeException;
 import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
 import eu.europa.ec.edelivery.smp.logging.SMPMessageCode;
+import eu.europa.ec.edelivery.smp.security.HarmonyPasswordPolicy;
 import eu.europa.ec.edelivery.smp.services.ui.UITruststoreService;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -61,7 +62,6 @@ import java.text.SimpleDateFormat;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
-import java.util.regex.Pattern;
 
 import static java.util.Locale.US;
 
@@ -390,8 +390,8 @@ public class CredentialService {
             throw unauthorizedInvalidResetToken;
         }
 
-        Pattern pattern = configurationService.getPasswordPolicyRexExp();
-        if (pattern != null && !pattern.matcher(newPassword).matches()) {
+        HarmonyPasswordPolicy policy = new HarmonyPasswordPolicy(configurationService.getPasswordPolicyRexExp());
+        if (policy.violation(newPassword).isPresent()) {
             LOG.info(SMPLogger.SECURITY_MARKER, "Change/set password failed because it does not match password policy!: [{}]", username);
             throw new SMPRuntimeException(ErrorMessageType.UNAUTHORIZED_USER_CHANGE_INVALID_NEW_CREDENTIAL)
                     .addParam(ErrorMessageArgument.VALIDATION_MESSAGE, configurationService.getPasswordPolicyValidationMessage());
@@ -409,7 +409,9 @@ public class CredentialService {
         dbCredential.setSequentialLoginFailureCount(0);
         dbCredential.setLastFailedLoginAttempt(null);
         dbCredential.setChangedOn(now);
-        dbCredential.setExpireOn(now.plusDays(configurationService.getPasswordPolicyValidDays()));
+        int validDays = configurationService.getPasswordPolicyValidDays();
+        dbCredential.setExpireOn(validDays == 0 ? null : now.plusDays(validDays));
+        dbCredential.setChangeRequired(false);
 
         dbCredential.setResetToken(null);
         dbCredential.setResetExpireOn(null);

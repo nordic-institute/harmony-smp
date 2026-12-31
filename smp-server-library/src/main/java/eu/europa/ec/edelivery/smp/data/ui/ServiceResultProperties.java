@@ -18,8 +18,12 @@
  */
 package eu.europa.ec.edelivery.smp.data.ui;
 
+import java.util.Date;
+
 public class ServiceResultProperties extends ServiceResult<PropertyRO> {
     boolean serverRestartNeeded;
+    // In a cluster, the time other nodes pick up UI edits at the next refresh. Null in single-node
+    Date clusterRefreshDate;
 
     public boolean isServerRestartNeeded() {
         return serverRestartNeeded;
@@ -27,5 +31,13 @@ public class ServiceResultProperties extends ServiceResult<PropertyRO> {
 
     public void setServerRestartNeeded(boolean serverRestartNeeded) {
         this.serverRestartNeeded = serverRestartNeeded;
+    }
+
+    public Date getClusterRefreshDate() {
+        return clusterRefreshDate;
+    }
+
+    public void setClusterRefreshDate(Date clusterRefreshDate) {
+        this.clusterRefreshDate = clusterRefreshDate;
     }
 }

@@ -1,4 +1,4 @@
--- This is [CREATE] database script for DomiSML version: [2.3.0-SNAPSHOT].
+-- This is [CREATE] database script for DomiSML version: [3.0.0-SNAPSHOT].
 -- This file was generated using hibernate version [6.6.38.Final] with dialect [org.hibernate.dialect.MySQLDialect].
 -- For more information, refer to the Hibernate dialect documentation.
 
@@ -116,6 +116,7 @@
         LAST_UPDATED_ON datetime(6) not null,
         CREDENTIAL_ACTIVE bit not null comment 'Is credential active',
         ACTIVE_FROM datetime(6) comment 'Date when credential starts to be active',
+        CHANGE_REQUIRED bit default 0 not null,
         CHANGED_ON datetime(6) comment 'Last date when credential was changed',
         CREDENTIAL_TARGET enum ('REST_API','UI') not null comment 'Credential target UI, API',
         CREDENTIAL_TYPE enum ('ACCESS_TOKEN','CAS','CERTIFICATE','USERNAME_PASSWORD') not null comment 'Credential type:  USERNAME, ACCESS_TOKEN, CERTIFICATE, CAS',
@@ -140,6 +141,7 @@
         LAST_UPDATED_ON datetime(6),
         CREDENTIAL_ACTIVE bit,
         ACTIVE_FROM datetime(6),
+        CHANGE_REQUIRED bit,
         CHANGED_ON datetime(6),
         CREDENTIAL_TARGET enum ('REST_API','UI'),
         CREDENTIAL_TYPE enum ('ACCESS_TOKEN','CAS','CERTIFICATE','USERNAME_PASSWORD'),
@@ -612,7 +614,7 @@
         ID bigint not null auto_increment comment 'Shared primary key with master table SMP_SUBRESOURCE',
         CREATED_ON datetime(6) not null,
         LAST_UPDATED_ON datetime(6) not null,
-        IDENTIFIER_SCHEME varchar(500),
+        IDENTIFIER_SCHEME varchar(256),
         IDENTIFIER_VALUE varchar(500) not null,
         FK_DOCUMENT_ID bigint,
         FK_RESOURCE_ID bigint not null,
@@ -626,7 +628,7 @@
         REVTYPE tinyint,
         CREATED_ON datetime(6),
         LAST_UPDATED_ON datetime(6),
-        IDENTIFIER_SCHEME varchar(500),
+        IDENTIFIER_SCHEME varchar(256),
         IDENTIFIER_VALUE varchar(500),
         FK_DOCUMENT_ID bigint,
         FK_RESOURCE_ID bigint,
@@ -701,9 +703,6 @@
 
     alter table SMP_CREDENTIAL 
        add constraint SMP_CRD_USER_NAME_TYPE_IDX unique (CREDENTIAL_NAME, CREDENTIAL_TYPE, CREDENTIAL_TARGET);
-
-    alter table SMP_DOCUMENT_CERTIFICATE 
-       add constraint UK7gl0tu846ixaiplii4tku1cqc unique (CERTIFICATE_ID);
 
     alter table SMP_DOCUMENT_PROPERTY 
        add constraint SMP_DOC_PROP_IDX unique (FK_DOCUMENT_ID, PROPERTY_NAME);

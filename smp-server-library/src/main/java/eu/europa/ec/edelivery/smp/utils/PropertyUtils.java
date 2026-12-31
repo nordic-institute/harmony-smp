@@ -37,6 +37,7 @@ import org.springframework.scheduling.support.CronExpression;
 import java.io.File;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -189,16 +190,12 @@ public class PropertyUtils {
                         val -> trim(substringBefore(val, REG_EXP_MAP_SEPARATOR)), val -> trim(substringAfter(val, REG_EXP_MAP_SEPARATOR))));
             }
             case PATH: {
-                File file = new File(rootFolder, value);
-                if (!file.exists() && !file.mkdirs()) {
-                    throw new SMPRuntimeException(CONFIGURATION_INVALID_FOLDER)
-                            .addParam(PROPERTY_VALUE, value);
+                Path root = rootFolder == null ? Path.of("") : rootFolder.toPath();
+                File file = root.resolve(value).toFile();
+                if (!file.exists()) {
+                    LOG.warn("File: [{}] does not exist. Full path: [{}].", value, file.getAbsolutePath());
                 }
-                if (!file.isDirectory()) {
-                    throw new SMPRuntimeException(CONFIGURATION_INVALID_FOLDER_NOT_DIRECTORY)
-                            .addParam(PROPERTY_VALUE, value);
-                }
-                return new File(value);
+                return file;
             }
             // nothing to validate
             case FILENAME:
@@ -279,7 +276,7 @@ public class PropertyUtils {
     public static boolean isSensitiveData(String property) {
         Optional<SMPPropertyEnum> propOpt = SMPPropertyEnum.getByProperty(trim(property));
         if (propOpt.isPresent()) {
-            return propOpt.get().isEncrypted() || property.toLowerCase().contains(".password.decrypted");
+            return propOpt.get().isEncrypted();
         }
         LOG.debug("Database property [{}] is not recognized by the SMP. Basic mask rule applied for masking!", property);
         return Strings.CI.contains(property, "passw");

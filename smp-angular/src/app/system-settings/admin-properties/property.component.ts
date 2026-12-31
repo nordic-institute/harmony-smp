@@ -6,7 +6,7 @@ import {SearchTableComponent} from "../../common/search-table/search-table.compo
 import {SecurityService} from "../../security/security.service";
 import {EntityStatus} from "../../common/enums/entity-status.enum";
 import {SmpTableColDef} from "../../common/components/smp-table/smp-table-coldef.model";
-import {PropertyRo} from "./property-ro.model";
+import {lockMessageKey, PropertyRo} from "./property-ro.model";
 
 
 @Component({
@@ -105,6 +105,8 @@ export class PropertyComponent implements AfterViewInit, AfterViewChecked {
       return 'table-row-updated';
     } else if (row.status === EntityStatus.REMOVED) {
       return 'deleted';
+    } else if (row.locked) {
+      return 'table-row-locked';
     } else if (row.updateDate) {
       return 'table-row-pending';
     }
@@ -114,5 +116,20 @@ export class PropertyComponent implements AfterViewInit, AfterViewChecked {
     return this.searchTable != null
       && this.searchTable.getCurrentResult() != null
       && this.searchTable.getCurrentResult()['serverRestartNeeded'];
+  }
+
+  lockMessageKeyOf(row: PropertyRo): string {
+    return lockMessageKey(row.lockedByChannel, row.editRefusedReason);
+  }
+
+  /**
+   * In a cluster, the time the other nodes pick up UI edits at the next refresh, null in single-node.
+   * Surfaced as the "applied here, other nodes refresh by HH:MM" indicator.
+   */
+  clusterRefreshDate(): Date {
+    return this.searchTable != null
+      && this.searchTable.getCurrentResult() != null
+      ? this.searchTable.getCurrentResult()['clusterRefreshDate']
+      : null;
   }
 }

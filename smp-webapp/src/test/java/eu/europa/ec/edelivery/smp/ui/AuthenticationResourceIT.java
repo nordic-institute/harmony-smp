@@ -18,6 +18,7 @@
  */
 package eu.europa.ec.edelivery.smp.ui;
 
+import eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum;
 import eu.europa.ec.edelivery.smp.data.dao.ConfigurationDao;
 import eu.europa.ec.edelivery.smp.data.dao.CredentialDao;
 import eu.europa.ec.edelivery.smp.services.ui.UIKeystoreService;
@@ -37,10 +38,13 @@ import org.springframework.test.context.web.WebAppConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.context.WebApplicationContext;
 
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.context.jdbc.Sql.ExecutionPhase.BEFORE_TEST_METHOD;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -115,5 +119,46 @@ class AuthenticationResourceIT {
                 .andExpect(status().isUnauthorized()).andReturn()
                 .getRequest()
                 .getSession();
+    }
+
+    @Test
+    void theCsrfCookieIsNotSecureWhenTheSessionCookieSettingIsOff() throws Exception {
+        // given: the setting is off, and the request is secure, so only the setting can
+        // leave the cookie plain
+        configurationDao.setPropertyToDatabase(SMPPropertyEnum.UI_COOKIE_SESSION_SECURE, "false", null);
+        configurationDao.reloadPropertiesFromDatabase();
+
+        // when
+        Cookie csrfCookie = mvc.perform(post(PATH)
+                        .secure(true)
+                        .header("Content-Type", "application/json")
+                        .content("{\"username\":\"smp_admin\",\"password\":\"test123\"}"))
+                .andExpect(status().isOk()).andReturn()
+                .getResponse()
+                .getCookie("XSRF-TOKEN");
+
+        // then
+        assertNotNull(csrfCookie);
+        assertFalse(csrfCookie.getSecure());
+    }
+
+    @Test
+    void theCsrfCookieIsSecureWhenTheSessionCookieSettingIsOn() throws Exception {
+        // given: the setting is on, and the request is plain, so only the setting can
+        // mark the cookie secure
+        configurationDao.setPropertyToDatabase(SMPPropertyEnum.UI_COOKIE_SESSION_SECURE, "true", null);
+        configurationDao.reloadPropertiesFromDatabase();
+
+        // when
+        Cookie csrfCookie = mvc.perform(post(PATH)
+                        .header("Content-Type", "application/json")
+                        .content("{\"username\":\"smp_admin\",\"password\":\"test123\"}"))
+                .andExpect(status().isOk()).andReturn()
+                .getResponse()
+                .getCookie("XSRF-TOKEN");
+
+        // then
+        assertNotNull(csrfCookie);
+        assertTrue(csrfCookie.getSecure());
     }
 }

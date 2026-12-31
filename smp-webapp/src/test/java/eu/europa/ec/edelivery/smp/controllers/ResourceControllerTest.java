@@ -27,7 +27,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.web.server.adapter.ForwardedHeaderTransformer;
 
 import java.io.IOException;
 import java.net.URLEncoder;
@@ -58,9 +57,6 @@ public class ResourceControllerTest extends AbstractControllerTest {
 
 
     private static final String OTHER_OWNER_NAME_URL_ENCODED = "CN=utf-8_%C5%BC_SMP,O=EC,C=BE:0000000000000666";
-
-    @Autowired
-    ForwardedHeaderTransformer forwardedHeaderTransformer;
 
     @Autowired
     ConfigurationDao configurationDao;
@@ -192,122 +188,156 @@ public class ResourceControllerTest extends AbstractControllerTest {
     }
 
     @Test
-    void getExistingServiceMetadataWithReverseProxyHost() throws Exception {
-        //given
+    void getExistingServiceMetadataUsesServletHostDespiteForwardedHost() throws Exception {
         String participantId = UUID.randomUUID().toString();
         String documentId = UUID.randomUUID().toString();
         String urlPath = format("/%s::%s", IDENTIFIER_SCHEME, participantId);
         prepareForGet(participantId, documentId);
 
-        // when then..
+        // The container supplies the authority. Contradictory headers cannot override it.
         String expectedUrl = "http://ec.test.eu/";
         mvc.perform(get(urlPath)
-                        .header("X-Forwarded-Host", "ec.test.eu")
-                        .header("X-Forwarded-Port", "")
-                        .header("X-Forwarded-Proto", "http"))
+                        .with(request -> {
+                            request.setScheme("http");
+                            request.setServerName("ec.test.eu");
+                            request.setServerPort(80);
+                            return request;
+                        })
+                        .header("X-Forwarded-Host", "other.test.eu")
+                        .header("X-Forwarded-Port", "9443")
+                        .header("X-Forwarded-Proto", "https"))
                 .andExpect(content().xml(generateExpectedServiceGroup(expectedUrl, IDENTIFIER_SCHEME, participantId, DOCUMENT_SCHEME, documentId)));
     }
 
     @Test
-    void getExistingServiceMetadataWithReverseNoProxyHost() throws Exception {
-        //given
+    void getExistingServiceMetadataUsesServletLocalhostDespiteForwardedAuthority() throws Exception {
         String participantId = UUID.randomUUID().toString();
         String documentId = UUID.randomUUID().toString();
         String urlPath = format("/%s::%s", IDENTIFIER_SCHEME, participantId);
         prepareForGet(participantId, documentId);
 
-
-        // when then..
+        // The container supplies the authority. Contradictory headers cannot override it.
         String expectedUrl = "http://localhost/";
         mvc.perform(get(urlPath)
-                        .header("X-Forwarded-Port", "")
+                        .with(request -> {
+                            request.setScheme("http");
+                            request.setServerName("localhost");
+                            request.setServerPort(80);
+                            return request;
+                        })
+                        .header("X-Forwarded-Host", "other.test.eu")
+                        .header("X-Forwarded-Port", "443")
+                        .header("X-Forwarded-Proto", "https"))
+                .andExpect(content().xml(generateExpectedServiceGroup(expectedUrl, IDENTIFIER_SCHEME, participantId, DOCUMENT_SCHEME, documentId)));
+    }
+
+    @Test
+    void getExistingServiceMetadataKeepsServletHttpsNondefaultPortDespiteForwardedHostPort() throws Exception {
+        String participantId = UUID.randomUUID().toString();
+        String documentId = UUID.randomUUID().toString();
+        String urlPath = format("/%s::%s", IDENTIFIER_SCHEME, participantId);
+        prepareForGet(participantId, documentId);
+
+        // The container supplies the authority. Contradictory headers cannot override it.
+        String expectedUrl = "https://ec.test.eu:8443/";
+        mvc.perform(get(urlPath)
+                        .with(request -> {
+                            request.setScheme("https");
+                            request.setServerName("ec.test.eu");
+                            request.setServerPort(8443);
+                            return request;
+                        })
+                        .header("X-Forwarded-Host", "other.test.eu:9080")
                         .header("X-Forwarded-Proto", "http"))
                 .andExpect(content().xml(generateExpectedServiceGroup(expectedUrl, IDENTIFIER_SCHEME, participantId, DOCUMENT_SCHEME, documentId)));
     }
 
     @Test
-    void getExistingServiceMetadataWithReverseProxyPort() throws Exception {
-        //given
+    void getExistingServiceMetadataKeepsServletHttpNondefaultPortDespiteForwardedScheme() throws Exception {
         String participantId = UUID.randomUUID().toString();
         String documentId = UUID.randomUUID().toString();
         String urlPath = format("/%s::%s", IDENTIFIER_SCHEME, participantId);
         prepareForGet(participantId, documentId);
 
-        // when then..
-        String expectedUrl = "https://ec.test.eu:8443/";
+        // The container supplies the authority. Contradictory headers cannot override it.
+        String expectedUrl = "http://ec.test.eu:8080/";
         mvc.perform(get(urlPath)
-                        .header("X-Forwarded-Host", "ec.test.eu:8443")
+                        .with(request -> {
+                            request.setScheme("http");
+                            request.setServerName("ec.test.eu");
+                            request.setServerPort(8080);
+                            return request;
+                        })
+                        .header("X-Forwarded-Host", "other.test.eu")
+                        .header("X-Forwarded-Port", "443")
                         .header("X-Forwarded-Proto", "https"))
                 .andExpect(content().xml(generateExpectedServiceGroup(expectedUrl, IDENTIFIER_SCHEME, participantId, DOCUMENT_SCHEME, documentId)));
     }
 
     @Test
-    void getExistingServiceMetadataWithReverseProxySchema() throws Exception {
-        //given
+    void getExistingServiceMetadataOmitsServletDefaultHttpsPortDespiteForwardedPort() throws Exception {
         String participantId = UUID.randomUUID().toString();
         String documentId = UUID.randomUUID().toString();
         String urlPath = format("/%s::%s", IDENTIFIER_SCHEME, participantId);
         prepareForGet(participantId, documentId);
 
-        // when then..
-        String expectedUrl = "https://ec.test.eu:8443/";
-        mvc.perform(get(urlPath)
-                        .header("X-Forwarded-Port", "8443")
-                        .header("X-Forwarded-Host", "ec.test.eu")
-                        .header("X-Forwarded-Proto", "https"))
-                .andExpect(content().xml(generateExpectedServiceGroup(expectedUrl, IDENTIFIER_SCHEME, participantId, DOCUMENT_SCHEME, documentId)));
-    }
-
-    @Test
-    void getExistingServiceMetadataWithReverseProxySkipDefaultPortHttps() throws Exception {
-        //given
-        String participantId = UUID.randomUUID().toString();
-        String documentId = UUID.randomUUID().toString();
-        String urlPath = format("/%s::%s", IDENTIFIER_SCHEME, participantId);
-
-        LOG.info("Create service metadata: getExistingServiceMetadataWithReverseProxySkipDefaultPortHttps [{}]", urlPath);
-        prepareForGet(participantId, documentId);
-
-        // when then..
+        // The container supplies the authority. Contradictory headers cannot override it.
         String expectedUrl = "https://ec.test.eu/";
         mvc.perform(get(urlPath)
-                        .header("X-Forwarded-Port", "443")
-                        .header("X-Forwarded-Host", "ec.test.eu")
-                        .header("X-Forwarded-Proto", "https"))
-                .andExpect(content().xml(generateExpectedServiceGroup(expectedUrl, IDENTIFIER_SCHEME, participantId, DOCUMENT_SCHEME, documentId)));
-    }
-
-    @Test
-    void getExistingServiceMetadataWithReverseProxySkipDefaultPortHttp() throws Exception {
-        //given
-        String participantId = UUID.randomUUID().toString();
-        String documentId = UUID.randomUUID().toString();
-        String urlPath = format("/%s::%s", IDENTIFIER_SCHEME, participantId);
-        prepareForGet(participantId, documentId);
-
-        // when then..
-        String expectedUrl = "http://ec.test.eu/";
-        mvc.perform(get(urlPath)
-                        .header("X-Forwarded-Port", "80")
-                        .header("X-Forwarded-Host", "ec.test.eu")
+                        .with(request -> {
+                            request.setScheme("https");
+                            request.setServerName("ec.test.eu");
+                            request.setServerPort(443);
+                            return request;
+                        })
+                        .header("X-Forwarded-Host", "other.test.eu")
+                        .header("X-Forwarded-Port", "8080")
                         .header("X-Forwarded-Proto", "http"))
                 .andExpect(content().xml(generateExpectedServiceGroup(expectedUrl, IDENTIFIER_SCHEME, participantId, DOCUMENT_SCHEME, documentId)));
     }
 
     @Test
-    void getExistingServiceMetadataWithReverseProxyPortInHost() throws Exception {
-        //given
+    void getExistingServiceMetadataOmitsServletDefaultHttpPortDespiteForwardedPort() throws Exception {
         String participantId = UUID.randomUUID().toString();
         String documentId = UUID.randomUUID().toString();
         String urlPath = format("/%s::%s", IDENTIFIER_SCHEME, participantId);
         prepareForGet(participantId, documentId);
 
-        // when then..
+        // The container supplies the authority. Contradictory headers cannot override it.
+        String expectedUrl = "http://ec.test.eu/";
+        mvc.perform(get(urlPath)
+                        .with(request -> {
+                            request.setScheme("http");
+                            request.setServerName("ec.test.eu");
+                            request.setServerPort(80);
+                            return request;
+                        })
+                        .header("X-Forwarded-Host", "other.test.eu")
+                        .header("X-Forwarded-Port", "9443")
+                        .header("X-Forwarded-Proto", "https"))
+                .andExpect(content().xml(generateExpectedServiceGroup(expectedUrl, IDENTIFIER_SCHEME, participantId, DOCUMENT_SCHEME, documentId)));
+    }
+
+    @Test
+    void getExistingServiceMetadataUsesServletAuthorityDespiteBothForwardedHeaderForms() throws Exception {
+        String participantId = UUID.randomUUID().toString();
+        String documentId = UUID.randomUUID().toString();
+        String urlPath = format("/%s::%s", IDENTIFIER_SCHEME, participantId);
+        prepareForGet(participantId, documentId);
+
+        // The container supplies the authority. Contradictory headers cannot override it.
         String expectedUrl = "https://ec.test.eu:8443/";
         mvc.perform(get(urlPath)
-                        .header("X-Forwarded-Port", "8443")
-                        .header("X-Forwarded-Host", "ec.test.eu:8443")
-                        .header("X-Forwarded-Proto", "https"))
+                        .with(request -> {
+                            request.setScheme("https");
+                            request.setServerName("ec.test.eu");
+                            request.setServerPort(8443);
+                            return request;
+                        })
+                        .header("X-Forwarded-Host", "other.test.eu:9080")
+                        .header("X-Forwarded-Port", "9080")
+                        .header("Forwarded", "host=another.test.eu:9090;proto=http")
+                        .header("X-Forwarded-Proto", "http"))
                 .andExpect(content().xml(generateExpectedServiceGroup(expectedUrl, IDENTIFIER_SCHEME, participantId, DOCUMENT_SCHEME, documentId)));
     }
 

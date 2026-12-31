@@ -4,7 +4,14 @@
   <mat-sidenav-container id="smp-window" style="flex: 1 1 auto;">
     <mat-sidenav #sidenavDrawer [ngClass]="menuClass" mode="side" opened>
       <div id="topLogo">
-        <img src="assets/images/Logo.svg"/>
+        <ng-container *ngIf="fullMenu">
+          <img class="logo-full logo-light" src="assets/images/Logo.svg"/>
+          <img class="logo-full logo-dark" src="assets/images/LogoDark.svg"/>
+        </ng-container>
+        <ng-container *ngIf="!fullMenu">
+          <img class="logo-mark logo-light" src="assets/images/Logomark.svg"/>
+          <img class="logo-mark logo-dark" src="assets/images/LogomarkDark.svg"/>
+        </ng-container>
       </div>
       <smp-sidenav #sidenav />
       <a

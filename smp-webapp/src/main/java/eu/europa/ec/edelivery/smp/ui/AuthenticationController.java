@@ -42,6 +42,8 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
+import org.springframework.security.web.authentication.session.SessionFixationProtectionStrategy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -79,6 +81,9 @@ public class AuthenticationController {
     private final SecurityContextRepository securityContextRepository =
             new HttpSessionSecurityContextRepository();
 
+    private final SessionAuthenticationStrategy sessionAuthenticationStrategy =
+            new SessionFixationProtectionStrategy();
+
     @Autowired
     public AuthenticationController(SMPAuthenticationService authenticationService,
                                     SMPAuthorizationService authorizationService,
@@ -96,14 +101,14 @@ public class AuthenticationController {
     @Transactional(noRollbackFor = BadCredentialsException.class)
     public UserRO authenticate(@RequestBody LoginRO loginRO, HttpServletRequest request, HttpServletResponse response) {
         LOG.debug("Authenticating user [{}]", loginRO.getUsername());
-        // reset session id token and the Csrf Token at login
-        recreatedSessionCookie(request, response);
-        CsrfToken csfrToken = csrfTokenRepository.generateToken(request);
-        csrfTokenRepository.saveToken(csfrToken, request, response);
-
         UILoginAuthenticationToken authentication = (UILoginAuthenticationToken) authenticationService.authenticate(loginRO.getUsername(),
                 loginRO.getPassword());
         SMPUserDetails user = authentication.getUserDetails();
+
+        // The login does not pass through a filter of the security chain, so its sessionManagement configuration does not
+        // apply: issue the new session id here, then write it and a new Csrf Token to the response.
+        sessionAuthenticationStrategy.onAuthentication(authentication, request, response);
+        recreatedSessionCookie(request, response);
 
         SecurityContext securityContext = SecurityContextHolder.getContextHolderStrategy().createEmptyContext();
         securityContext.setAuthentication(authentication);
@@ -191,9 +196,12 @@ public class AuthenticationController {
      */
     @GetMapping(value = "cas")
     @CrossOrigin(origins = "*", allowedHeaders = "*")
-    public RedirectView authenticateCAS() {
+    public RedirectView authenticateCAS(HttpServletRequest request, HttpServletResponse response) {
         LOG.debug("Authenticating cas");
-        // if user was able to access resource - redirect back to main page
+        // At this point CasAuthenticationFilter has already verified the ticket and
+        // migrated the session. Re-write the session cookie to apply the configured
+        // security flags (Secure, SameSite, MaxAge, Path) that the container default skips.
+        recreatedSessionCookie(request, response);
         return new RedirectView(RELATIVE_BASE_ENTRY);
     }
 
@@ -223,5 +231,10 @@ public class AuthenticationController {
                 configurationService.getSessionCookieSameSite(),
                 request, response
         );
+
+        // Generate and persist the CSRF token so the Angular SPA receives XSRF-TOKEN
+        // and can include it on subsequent state-changing requests.
+        CsrfToken csrfToken = csrfTokenRepository.generateToken(request);
+        csrfTokenRepository.saveToken(csrfToken, request, response);
     }
 }

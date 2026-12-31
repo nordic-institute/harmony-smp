@@ -18,8 +18,12 @@
  */
 package eu.europa.ec.edelivery.smp.services.mail;
 
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import eu.europa.ec.edelivery.smp.data.ui.enums.AlertTypeEnum;
+import eu.europa.ec.edelivery.smp.exceptions.SMPRuntimeException;
 import eu.europa.ec.edelivery.smp.services.AbstractServiceIntegrationTest;
 import eu.europa.ec.edelivery.smp.services.mail.prop.TestMailProperties;
 import eu.europa.ec.edelivery.smp.testutil.MockAlertBeans;
@@ -43,20 +47,57 @@ class MailServiceTest extends AbstractServiceIntegrationTest {
     @Autowired
     MailService testInstance;
 
+    private MailDataModel buildTestModel() {
+        Map<String, Object> props = new HashMap<>();
+        props.put(TestMailProperties.SERVER_NAME.name(), "server name");
+        props.put(TestMailProperties.USERNAME.name(), "username");
+        props.put(TestMailProperties.USER_MAIL.name(), "test@test-receiver-mail.eu");
+        return new MailDataModel("en", AlertTypeEnum.TEST_ALERT, props);
+    }
+
     @Test
     void testSendMail() {
 
         Mockito.doNothing().when(mockJavaMailSender).send((MimeMessage) Mockito.any());
-        Map<String, Object> props = new HashMap<>();
+        mockJavaMailSender.setHost("smtp.example.test");
 
-        props.put(TestMailProperties.SERVER_NAME.name(), "server name");
-        props.put(TestMailProperties.USERNAME.name(), "username");
-        props.put(TestMailProperties.USER_MAIL.name(), "test@test-receiver-mail.eu");
-
-        MailDataModel data = new MailDataModel("en", AlertTypeEnum.TEST_ALERT, props);
-
-        testInstance.sendMail(data, "test@test-sender-mail.eu", "test@test-receiver-mail.eu");
+        testInstance.sendMail(buildTestModel(), "test@test-sender-mail.eu", "test@test-receiver-mail.eu");
 
         Mockito.verify(mockJavaMailSender, Mockito.times(1)).send((MimeMessage) Mockito.any());
+    }
+
+    @Test
+    void testSendMail_skipsWhenSmtpHostBlank() {
+        mockJavaMailSender.setHost(null);
+
+        String subject = testInstance.sendMail(buildTestModel(),
+            "test@test-sender-mail.eu",
+            "test@test-receiver-mail.eu");
+
+        assertNull(subject);
+        Mockito.verify(mockJavaMailSender, Mockito.never()).send((MimeMessage) Mockito.any());
+    }
+
+    @Test
+    void testSendMail_skipsWhenSmtpHostEmpty() {
+        mockJavaMailSender.setHost("");
+
+        String subject = testInstance.sendMail(buildTestModel(),
+            "test@test-sender-mail.eu",
+            "test@test-receiver-mail.eu");
+
+        assertNull(subject);
+        Mockito.verify(mockJavaMailSender, Mockito.never()).send((MimeMessage) Mockito.any());
+    }
+
+    @Test
+    void testSendMail_throwsOnBlankFromWhenHostConfigured() {
+        mockJavaMailSender.setHost("smtp.example.test");
+
+        SMPRuntimeException refusal = assertThrowsExactly(SMPRuntimeException.class, () ->
+                testInstance.sendMail(buildTestModel(), "", "test@test-receiver-mail.eu"));
+        assertTrue(refusal.getMessage().contains("smp.alert.mail.from"));
+
+        Mockito.verify(mockJavaMailSender, Mockito.never()).send((MimeMessage) Mockito.any());
     }
 }

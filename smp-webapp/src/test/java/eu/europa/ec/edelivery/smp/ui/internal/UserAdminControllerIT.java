@@ -27,6 +27,7 @@ import eu.europa.ec.edelivery.smp.ui.ResourceConstants;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MvcResult;
@@ -36,6 +37,7 @@ import java.util.UUID;
 
 import static eu.europa.ec.edelivery.smp.test.testutils.MockMvcUtils.*;
 import static eu.europa.ec.edelivery.smp.ui.ResourceConstants.PARAM_PAGINATION_FILTER;
+import static eu.europa.ec.edelivery.smp.utils.SMPCookieWriter.SESSION_COOKIE_NAME;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -205,13 +207,20 @@ class UserAdminControllerIT extends AbstractControllerTest {
         newPass.setCurrentPassword(SYS_ADMIN_PASSWD);
         newPass.setNewPassword(newPassword);
         assertNotEquals(SYS_ADMIN_PASSWD, newPassword);
+        String sessionIdBeforeChange = sessionA.getId();
 
-        mvc.perform(put(PATH_INTERNAL + "/" + adminUser.getUserId() + "/change-password-for/" + adminUser.getUserId())
+        MvcResult change = mvc.perform(put(PATH_INTERNAL + "/" + adminUser.getUserId() + "/change-password-for/" + adminUser.getUserId())
                 .with(csrf())
                 .session(sessionA)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(getObjectMapper().writeValueAsString(newPass))
         ).andExpect(status().isOk()).andReturn();
+
+        assertNotEquals(sessionIdBeforeChange, sessionA.getId());
+        String sessionCookie = change.getResponse().getHeader(HttpHeaders.SET_COOKIE);
+        assertNotNull(sessionCookie);
+        assertTrue(sessionCookie.startsWith(SESSION_COOKIE_NAME + "=" + sessionA.getId() + "; "));
+        assertTrue(sessionCookie.contains("; SameSite="));
 
         mvc.perform(get(ResourceConstants.CONTEXT_PATH_PUBLIC_SECURITY_USER)
                 .with(csrf())

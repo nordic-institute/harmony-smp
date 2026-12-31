@@ -43,7 +43,7 @@ public class DBDocumentCertificate extends BaseEntity {
     @Column(name = "ID")
     @ColumnDescription(comment = "Shared primary key with master table SMP_DOC_PROP_SEQ")
     Long id;
-    @Column(name = "CERTIFICATE_ID", length = CommonColumnsLengths.MAX_MEDIUM_TEXT_LENGTH, unique = true)
+    @Column(name = "CERTIFICATE_ID", length = CommonColumnsLengths.MAX_MEDIUM_TEXT_LENGTH)
     @ColumnDescription(comment = "Formatted Certificate id using tags: cn, o, c and serialNumber")
     private String certificateId;
     @Column(name = "VALID_FROM")

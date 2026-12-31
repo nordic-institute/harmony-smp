@@ -23,8 +23,6 @@ import eu.europa.ec.edelivery.smp.data.model.DBDomain;
 import eu.europa.ec.edelivery.smp.data.model.DBGroup;
 import eu.europa.ec.edelivery.smp.testutil.TestConstants;
 import eu.europa.ec.edelivery.smp.testutil.TestDBUtils;
-import org.hamcrest.CoreMatchers;
-import org.hamcrest.MatcherAssert;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -78,10 +76,7 @@ class GroupDaoTest extends AbstractBaseDao {
 
         // execute
         PersistenceException result = assertThrows(PersistenceException.class, () -> testInstance.persistFlushDetach(group2));
-        MatcherAssert.assertThat(
-                result.getCause().getMessage(),
-                CoreMatchers.containsString("Unique index or primary key violation")
-        );
+        TestDBUtils.assertConstraintViolation(result);
     }
 
     @Test

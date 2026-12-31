@@ -19,6 +19,8 @@
 package eu.europa.ec.edelivery.smp.config;
 
 
+import eu.europa.ec.edelivery.smp.cluster.HarmonyExclusiveRun;
+import eu.europa.ec.edelivery.smp.cluster.HarmonyLockRegistry;
 import eu.europa.ec.edelivery.smp.cron.SMPDynamicCronTrigger;
 import eu.europa.ec.edelivery.smp.data.dao.ConfigurationDao;
 import eu.europa.ec.edelivery.smp.logging.SMPLogger;
@@ -51,6 +53,7 @@ public class SMPTaskSchedulerConfig implements SchedulingConfigurer {
     final SMPDynamicCronTrigger refreshPropertiesTrigger;
     final SMPDynamicCronTrigger credentialsAlertTrigger;
     final SMPDynamicCronTrigger systemCertificateAlertTrigger;
+    final HarmonyExclusiveRun exclusiveRun;
 
     ScheduledTaskRegistrar taskRegistrar;
 
@@ -61,7 +64,8 @@ public class SMPTaskSchedulerConfig implements SchedulingConfigurer {
             SystemCertificateValidatorService systemCertificateValidatorService,
             @Qualifier(TRIGGER_BEAN_PROPERTY_REFRESH) SMPDynamicCronTrigger refreshPropertiesTrigger,
             @Qualifier(TRIGGER_BEAN_CREDENTIAL_ALERTS) SMPDynamicCronTrigger credentialsAlertTrigger,
-            @Qualifier(TRIGGER_BEAN_SYSTEM_CERTIFICATES_ALERTS) SMPDynamicCronTrigger systemCertificateAlertTrigger
+            @Qualifier(TRIGGER_BEAN_SYSTEM_CERTIFICATES_ALERTS) SMPDynamicCronTrigger systemCertificateAlertTrigger,
+            HarmonyExclusiveRun exclusiveRun
     ) {
         this.configurationDao = configurationDao;
         this.credentialValidatorService = credentialValidatorService;
@@ -69,6 +73,7 @@ public class SMPTaskSchedulerConfig implements SchedulingConfigurer {
         this.refreshPropertiesTrigger = refreshPropertiesTrigger;
         this.credentialsAlertTrigger = credentialsAlertTrigger;
         this.systemCertificateAlertTrigger = systemCertificateAlertTrigger;
+        this.exclusiveRun = exclusiveRun;
     }
 
     @Bean
@@ -91,18 +96,16 @@ public class SMPTaskSchedulerConfig implements SchedulingConfigurer {
 
         LOG.debug("Configure cron task for alerts: credentials validation");
         this.taskRegistrar.addTriggerTask(
-                () -> {
-                    credentialValidatorService.validateCredentials();
-                },
+                () -> exclusiveRun.run(HarmonyLockRegistry.CREDENTIAL_EXPIRATION_ALERTS,
+                        credentialValidatorService::validateCredentials),
                 credentialsAlertTrigger
         );
 
 
         LOG.debug("Configure cron task for alerts: system certificates validation");
         this.taskRegistrar.addTriggerTask(
-                () -> {
-                    systemCertificateValidatorService.validateSystemCertificates();
-                },
+                () -> exclusiveRun.run(HarmonyLockRegistry.SYSTEM_CERTIFICATE_ALERTS,
+                        systemCertificateValidatorService::validateSystemCertificates),
                 systemCertificateAlertTrigger
         );
     }

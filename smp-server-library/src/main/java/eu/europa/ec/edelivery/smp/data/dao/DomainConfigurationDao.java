@@ -123,17 +123,16 @@ public class DomainConfigurationDao extends BaseDao<DBDomainConfiguration> {
 
         // database domain configuration property list must match SMPDomainPropertyEnum
         for (SMPDomainPropertyEnum domainProp : SMPDomainPropertyEnum.values()) {
+            // taken out of the removal set first: a row the role may not edit is left exactly as it is
+            DBDomainConfiguration domainConfiguration = currentDomainConfiguration.remove(domainProp.getProperty());
             if (role != SMPRole.SYSTEM_ADMIN && domainProp.isSystemAdminOnly()) {
                 // skip system admin only properties
                 continue;
             }
-            DBDomainConfiguration domainConfiguration = currentDomainConfiguration.get(domainProp.getProperty());
             DomainPropertyRO domainPropertyRO = newDomainPropertyValues.get(domainProp.getProperty());
             // if property already exists in the database, update value
             DBDomainConfiguration updatedDomainProp = updateDomainProperty(domain, domainProp, domainConfiguration, domainPropertyRO);
             listOfDomainConfiguration.add(updatedDomainProp);
-            // remove updated property from the map
-            currentDomainConfiguration.remove(domainProp.getProperty());
             LOG.debug("Updated domain property [{}]: [{}] for domain [{}]",
                     domainProp.getProperty(), updatedDomainProp, domain.getDomainCode());
 

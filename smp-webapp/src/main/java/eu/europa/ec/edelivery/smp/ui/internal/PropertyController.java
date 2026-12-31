@@ -19,13 +19,19 @@
 package eu.europa.ec.edelivery.smp.ui.internal;
 
 
+import eu.europa.ec.edelivery.smp.data.ui.HarmonyPropertyCustodyRO;
+import eu.europa.ec.edelivery.smp.data.ui.HarmonyPropertyLockedRO;
 import eu.europa.ec.edelivery.smp.data.ui.PropertyRO;
 import eu.europa.ec.edelivery.smp.data.ui.PropertyValidationRO;
 import eu.europa.ec.edelivery.smp.data.ui.ServiceResult;
+import eu.europa.ec.edelivery.smp.exceptions.HarmonyPropertyCustodyException;
+import eu.europa.ec.edelivery.smp.exceptions.HarmonyPropertyLockedException;
 import eu.europa.ec.edelivery.smp.logging.SMPLogger;
 import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
 import eu.europa.ec.edelivery.smp.services.ConfigurationService;
 import eu.europa.ec.edelivery.smp.services.ui.UIPropertyService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.bind.annotation.*;
@@ -88,6 +94,37 @@ public class PropertyController {
     public PropertyValidationRO validateProperty(@RequestBody PropertyRO propertyRO) {
         LOG.info("Validate property: [{}]", propertyRO.getProperty());
         return uiPropertyService.validateProperty(propertyRO);
+    }
+
+    @DeleteMapping(path = "/{propertyName:.+}", produces = MimeTypeUtils.APPLICATION_JSON_VALUE)
+    @PreAuthorize("@smpAuthorizationService.isSystemAdministrator")
+    public void resetProperty(@PathVariable String propertyName) {
+        LOG.info("Reset property: [{}]", propertyName);
+        uiPropertyService.resetProperty(propertyName);
+    }
+
+    /**
+     * Answers a change refused because the deployment environment provides the value. The body
+     * carries the facts only: the console composes the sentence its reader needs from them.
+     */
+    @ExceptionHandler(HarmonyPropertyLockedException.class)
+    public ResponseEntity<HarmonyPropertyLockedRO> handlePropertyLockedException(HarmonyPropertyLockedException refusal) {
+        LOG.info("Refused a change to property [{}]: it is provided by the [{}] variable [{}]",
+                refusal.getProperty(), refusal.getLockedByChannel(), refusal.getLockedByVariable());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new HarmonyPropertyLockedRO(
+                refusal.getProperty(), refusal.getLockedByChannel(), refusal.getLockedByVariable()));
+    }
+
+    /**
+     * Answers a change refused because the property is part of the security material the application
+     * holds custody of. A sibling of the lock above: the request is well formed and the caller is
+     * entitled, the resource simply has another owner.
+     */
+    @ExceptionHandler(HarmonyPropertyCustodyException.class)
+    public ResponseEntity<HarmonyPropertyCustodyRO> handlePropertyCustodyException(HarmonyPropertyCustodyException refusal) {
+        LOG.info("Refused a change to property [{}]: it belongs to the provisioned security material",
+                refusal.getProperty());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new HarmonyPropertyCustodyRO(refusal.getProperty()));
     }
 
 }
