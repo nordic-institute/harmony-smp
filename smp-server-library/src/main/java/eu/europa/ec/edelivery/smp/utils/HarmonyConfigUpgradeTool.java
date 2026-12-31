@@ -10,13 +10,11 @@ import eu.europa.ec.edelivery.smp.logging.SMPLoggerFactory;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
-
-import static eu.europa.ec.edelivery.smp.utils.HarmonyOfflineConfigStore.DATABASE_URL_OPTION;
-import static eu.europa.ec.edelivery.smp.utils.HarmonyOfflineConfigStore.DATABASE_USER_OPTION;
 
 /**
  * Reads the stored configuration of a database an earlier version populated, a Harmony 2.x SMP or a
@@ -41,8 +39,8 @@ import static eu.europa.ec.edelivery.smp.utils.HarmonyOfflineConfigStore.DATABAS
  * <p>{@code --dry-run} reads, evaluates the stop and prints the report, and writes nothing.
  *
  * <p>Output discipline: standard output carries the report, which is the product of the run, and
- * the logger carries diagnostics. The database password arrives only through the environment or its
- * file companion.
+ * the logger carries diagnostics. The database URL and user arrive through the environment, and the
+ * password through it or its file companion.
  */
 public final class HarmonyConfigUpgradeTool {
 
@@ -53,37 +51,28 @@ public final class HarmonyConfigUpgradeTool {
     static final int EXIT_GATED = 2;
 
     private static final String DRY_RUN_OPTION = "--dry-run";
-    private static final String USAGE = "Usage: HarmonyConfigUpgradeTool " + DATABASE_URL_OPTION + " <url> "
-            + DATABASE_USER_OPTION + " <user> [" + DRY_RUN_OPTION + "]";
+    private static final String USAGE = "Usage: HarmonyConfigUpgradeTool [" + DRY_RUN_OPTION + "]";
     private static final String RETIRED_FORWARDED_HEADERS_PROPERTY = "smp.http.forwarded.headers.enabled";
 
     private HarmonyConfigUpgradeTool() {
     }
 
     public static void main(String[] args) {
-        System.exit(run(args));
+        System.exit(run(System.getenv(), args));
     }
 
-    static int run(String... args) {
+    static int run(Map<String, String> environment, String... args) {
         HarmonyCommandLine commandLine;
         try {
-            commandLine = HarmonyCommandLine.parse(args,
-                    Set.of(DATABASE_URL_OPTION, DATABASE_USER_OPTION), Set.of(DRY_RUN_OPTION));
+            commandLine = HarmonyCommandLine.parse(args, Set.of(), Set.of(DRY_RUN_OPTION));
         } catch (IllegalArgumentException badCommandLine) {
             LOG.error("{}. {}", badCommandLine.getMessage(), USAGE);
             return EXIT_ERROR;
         }
-        String url = commandLine.value(DATABASE_URL_OPTION);
-        String user = commandLine.value(DATABASE_USER_OPTION);
-        if (url == null || user == null) {
-            LOG.error("Both {} and {} are required. {}", DATABASE_URL_OPTION, DATABASE_USER_OPTION, USAGE);
-            return EXIT_ERROR;
-        }
 
         try {
-            HarmonyProvenance provenance = HarmonyProvenance.fromIndexes(System.getenv());
-            String password = HarmonyOfflineConfigStore.readPassword();
-            try (Connection connection = HarmonyOfflineConfigStore.open(commandLine, password)) {
+            HarmonyProvenance provenance = HarmonyProvenance.fromIndexes(environment);
+            try (Connection connection = HarmonyOfflineConfigStore.open(environment)) {
                 return execute(connection, provenance, commandLine.has(DRY_RUN_OPTION));
             }
         } catch (IllegalStateException environmentRefusal) {

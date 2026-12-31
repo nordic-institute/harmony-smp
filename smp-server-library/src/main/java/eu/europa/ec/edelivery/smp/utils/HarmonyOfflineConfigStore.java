@@ -13,20 +13,27 @@ import java.util.Map;
 /** Database access for configuration tools running outside the application context. */
 final class HarmonyOfflineConfigStore {
 
-    static final String DATABASE_URL_OPTION = "--db-url";
-    static final String DATABASE_USER_OPTION = "--db-user";
+    private static final String DATABASE_URL_VARIABLE = "HARMONY_DB_URL";
+    private static final String DATABASE_USER_VARIABLE = "HARMONY_DB_USER";
     private static final String DATABASE_PASSWORD_VARIABLE = "HARMONY_DB_PASSWORD";
 
     private HarmonyOfflineConfigStore() {
     }
 
-    static String readPassword() {
-        return new HarmonyEnvironmentSecret(System::getenv).read(DATABASE_PASSWORD_VARIABLE);
+    static Connection open(Map<String, String> environment) throws SQLException {
+        String url = required(environment, DATABASE_URL_VARIABLE);
+        String user = required(environment, DATABASE_USER_VARIABLE);
+        String password = new HarmonyEnvironmentSecret(environment::get).read(DATABASE_PASSWORD_VARIABLE);
+        return DriverManager.getConnection(url, user, password);
     }
 
-    static Connection open(HarmonyCommandLine commandLine, String password) throws SQLException {
-        return DriverManager.getConnection(commandLine.value(DATABASE_URL_OPTION),
-                commandLine.value(DATABASE_USER_OPTION), password);
+    private static String required(Map<String, String> environment, String variable) {
+        String value = environment.get(variable);
+        if (value == null) {
+            throw new IllegalStateException("The resolved environment does not carry " + variable
+                    + ", which the connection to the configuration store needs.");
+        }
+        return value;
     }
 
     static Map<String, String> readRows(Connection connection) throws SQLException {

@@ -24,9 +24,6 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 
-import static eu.europa.ec.edelivery.smp.utils.HarmonyOfflineConfigStore.DATABASE_URL_OPTION;
-import static eu.europa.ec.edelivery.smp.utils.HarmonyOfflineConfigStore.DATABASE_USER_OPTION;
-
 import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.ENCRYPTION_FILENAME;
 
 /**
@@ -36,9 +33,10 @@ import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.ENCRYPTION
  * are independent of the key and remain unchanged.
  *
  * <p>The resolved environment and the configuration rows select the same key filename as the
- * application. The database password arrives only through the environment or its file companion.
- * Native SecurityUtils owns the key format and cipher. Plain JDBC leaves historical audit
- * ciphertext under its original key, which backups must retain.
+ * application. The database URL and user arrive through the environment, the password through it or
+ * its file companion, and the tool takes no argument. Native SecurityUtils owns the key format and
+ * cipher. Plain JDBC leaves historical audit ciphertext under its original key, which backups must
+ * retain.
  *
  * <p>Standard output carries the row report and the logger carries diagnostics.
  */
@@ -48,27 +46,19 @@ public final class HarmonyEncryptionKeyRotationTool {
     static final int EXIT_OK = 0;
     static final int EXIT_ERROR = 1;
     private static final String SECURITY_DIR_VARIABLE = "HARMONY_SECURITY_DIR";
-    private static final Set<String> VALUE_OPTIONS = Set.of(DATABASE_URL_OPTION, DATABASE_USER_OPTION);
 
     private HarmonyEncryptionKeyRotationTool() {
     }
 
     public static void main(String[] args) {
-        System.exit(run(args));
+        System.exit(run(System.getenv(), args));
     }
 
-    static int run(String... args) {
+    static int run(Map<String, String> environment, String... args) {
         try {
-            HarmonyCommandLine commandLine = HarmonyCommandLine.parse(args, VALUE_OPTIONS, Set.of());
-            HarmonyProvenance provenance = HarmonyProvenance.fromIndexes(System.getenv());
-            String url = commandLine.value(DATABASE_URL_OPTION);
-            String user = commandLine.value(DATABASE_USER_OPTION);
-            if (url == null || user == null) {
-                throw new IllegalArgumentException(
-                        "Usage: HarmonyEncryptionKeyRotationTool --db-url <url> --db-user <user>");
-            }
-            String password = HarmonyOfflineConfigStore.readPassword();
-            String securityDirectory = System.getenv(SECURITY_DIR_VARIABLE);
+            HarmonyCommandLine.parse(args, Set.of(), Set.of());
+            HarmonyProvenance provenance = HarmonyProvenance.fromIndexes(environment);
+            String securityDirectory = environment.get(SECURITY_DIR_VARIABLE);
             if (securityDirectory == null || securityDirectory.isBlank()) {
                 throw new IllegalArgumentException("The environment variable " + SECURITY_DIR_VARIABLE
                         + " must name the directory holding the live encryption key.");
@@ -77,7 +67,7 @@ public final class HarmonyEncryptionKeyRotationTool {
             int rekeyed;
             Path liveKeyFile;
             Path sideFile;
-            try (Connection connection = HarmonyOfflineConfigStore.open(commandLine, password)) {
+            try (Connection connection = HarmonyOfflineConfigStore.open(environment)) {
                 liveKeyFile = new File(securityDirectory, readEncryptionKeyFilename(connection, provenance)).toPath();
                 if (!Files.exists(liveKeyFile)) {
                     throw new IllegalStateException("No encryption key exists at [" + liveKeyFile

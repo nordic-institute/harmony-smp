@@ -29,7 +29,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.ENCRYPTION_FILENAME;
-import static eu.europa.ec.edelivery.smp.testutil.EnvironmentAssumptions.assumeUnset;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -43,6 +42,8 @@ import static org.mockito.Mockito.mock;
 class HarmonyEncryptionKeyRotationToolTest {
 
     private static final String URL = "jdbc:h2:mem:harmonySmpKeyRotationToolTest;DB_CLOSE_DELAY=-1";
+    private static final Map<String, String> RESOLVED_DATABASE = Map.of(
+            HarmonyProvenance.RESOLVE_SENTINEL, "1", "HARMONY_DB_URL", URL, "HARMONY_DB_USER", "");
 
     @TempDir
     Path tempDir;
@@ -237,33 +238,31 @@ class HarmonyEncryptionKeyRotationToolTest {
     @Test
     void aPasswordGivenAsAnArgumentIsTheToolsOwnFailureAndIsNeverEchoed() {
         assertEquals(List.of("Harmony encryption key rotation failed: [Unknown option [--db-password]]"),
-                failureOf("--db-url", URL, "--db-user", "", "--db-password", "s3cret"));
+                failureOf(RESOLVED_DATABASE, "--db-password", "s3cret"));
     }
 
     /**
-     * The invocation the rotation command makes passes the parser, an empty user included, and
-     * fails on what comes next.
+     * The invocation the rotation command makes carries no argument, passes the parser and fails on
+     * what comes next.
      */
     @Test
-    void theTwoDeclaredOptionsPassTheParserAndTheToolGoesOnToItsSecurityDirectory() {
-        assumeUnset("HARMONY_SECURITY_DIR", "HARMONY_DB_PASSWORD", "HARMONY_DB_PASSWORD_FILE",
-                HarmonyProvenance.OPERATOR_INDEX, HarmonyProvenance.LEGACY_INDEX, HarmonyProvenance.DERIVED_INDEX,
-                HarmonyProvenance.DEFAULT_INDEX, HarmonyProvenance.NATIVE_INDEX);
+    void withNoArgumentTheToolGoesOnToItsSecurityDirectory() {
         assertEquals(List.of("Harmony encryption key rotation failed: [The environment variable HARMONY_SECURITY_DIR"
-                + " must name the directory holding the live encryption key.]"), failureOf("--db-url", URL, "--db-user", ""));
+                + " must name the directory holding the live encryption key.]"), failureOf(RESOLVED_DATABASE));
     }
 
     /**
-     * Runs the tool under a resolved environment and returns the lines it logged, its status
-     * checked as a failure.
+     * Runs the tool under the environment given and returns the lines it logged, its status checked
+     * as a failure.
      */
-    private static List<String> failureOf(String... arguments) {
+    private static List<String> failureOf(Map<String, String> environment, String... arguments) {
         Logger toolLogger = (Logger) LoggerFactory.getLogger(HarmonyEncryptionKeyRotationTool.class);
         ListAppender<ILoggingEvent> log = new ListAppender<>();
         log.start();
         toolLogger.addAppender(log);
         try {
-            assertEquals(HarmonyEncryptionKeyRotationTool.EXIT_ERROR, HarmonyEncryptionKeyRotationTool.run(arguments));
+            assertEquals(HarmonyEncryptionKeyRotationTool.EXIT_ERROR,
+                    HarmonyEncryptionKeyRotationTool.run(environment, arguments));
         } finally {
             toolLogger.detachAppender(log);
         }

@@ -34,7 +34,6 @@ import java.util.TreeMap;
 import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.KEYSTORE_PASSWORD;
 import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.SMP_CLUSTER_ENABLED;
 import static eu.europa.ec.edelivery.smp.config.enums.SMPPropertyEnum.SMP_INSTANCE_NAME;
-import static eu.europa.ec.edelivery.smp.testutil.EnvironmentAssumptions.assumeUnset;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -42,6 +41,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class HarmonyConfigUpgradeToolTest {
 
     private static final String DATABASE_URL = "jdbc:h2:mem:upgrade-tool;DB_CLOSE_DELAY=-1";
+    private static final Map<String, String> RESOLVED_DATABASE = Map.of(
+            HarmonyProvenance.RESOLVE_SENTINEL, "1", "HARMONY_DB_URL", DATABASE_URL, "HARMONY_DB_USER", "");
     private static final String TUNED_VALUE = SMP_INSTANCE_NAME.getDefValue() + "-operator-tuned";
     private static final String RETIRED = "smp.http.forwarded.headers.enabled";
     private static final String VALID_DAYS = SMPPropertyEnum.PASSWORD_POLICY_VALID_DAYS.getProperty();
@@ -294,7 +295,7 @@ class HarmonyConfigUpgradeToolTest {
         try (PrintStream capture = new PrintStream(printed, true, StandardCharsets.UTF_8)) {
             System.setOut(capture);
             System.setErr(capture);
-            code = HarmonyConfigUpgradeTool.run("--db-url", DATABASE_URL, "--db-user", "", "--db-password", "s3cret");
+            code = HarmonyConfigUpgradeTool.run(RESOLVED_DATABASE, "--db-password", "s3cret");
         } finally {
             System.setOut(originalOut);
             System.setErr(originalErr);
@@ -303,24 +304,20 @@ class HarmonyConfigUpgradeToolTest {
 
         assertEquals(HarmonyConfigUpgradeTool.EXIT_ERROR, code);
         List<String> logged = log.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
-        assertEquals(List.of("Unknown option [--db-password]. Usage: HarmonyConfigUpgradeTool --db-url <url>"
-                + " --db-user <user> [--dry-run]"), logged);
+        assertEquals(List.of("Unknown option [--db-password]. Usage: HarmonyConfigUpgradeTool [--dry-run]"), logged);
         assertFalse(printed.toString(StandardCharsets.UTF_8).contains("s3cret"));
         assertStoredValue(RETIRED, "true");
     }
 
     @Test
     void theInvocationTheMigrationMakesRunsTheEvaluationOnlyAnEmptyUserIncluded() throws SQLException {
-        assumeUnset("HARMONY_DB_PASSWORD", "HARMONY_DB_PASSWORD_FILE", HarmonyProvenance.OPERATOR_INDEX,
-                HarmonyProvenance.LEGACY_INDEX, HarmonyProvenance.DERIVED_INDEX, HarmonyProvenance.DEFAULT_INDEX,
-                HarmonyProvenance.NATIVE_INDEX);
         insert(RETIRED, "true");
         PrintStream original = System.out;
         ByteArrayOutputStream printed = new ByteArrayOutputStream();
         int code;
         try (PrintStream capture = new PrintStream(printed, true, StandardCharsets.UTF_8)) {
             System.setOut(capture);
-            code = HarmonyConfigUpgradeTool.run("--db-url", DATABASE_URL, "--db-user", "", "--dry-run");
+            code = HarmonyConfigUpgradeTool.run(RESOLVED_DATABASE, "--dry-run");
         } finally {
             System.setOut(original);
         }
